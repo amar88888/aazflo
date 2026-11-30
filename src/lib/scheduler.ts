@@ -58,6 +58,8 @@ const JOBS: Job[] = [
   { name: "untung-ping", due: (h, m) => (h === 12 || h === 16 || h === 21) && m === 30, paths: ["untung-ping"] },
   // 28 Nov: tiap 30 min (:20 & :50) — AWB gagal (token NinjaVan mati) mesti dikesan cepat.
   { name: "pengawal-order", due: (h, m) => h >= 8 && h <= 23 && (m === 20 || m === 50), paths: ["order-guard?send=1"] },
+  // 30 Nov: penjaga token NinjaVan tiap 3 jam :12 — maxlimsg wp-cron mati, Aazflo paksa refresh bila <36 jam.
+  { name: "nv-keeper", due: (h, m) => h % 3 === 0 && m === 12, paths: ["nv-keeper"] },
   {
     name: "laporan-pagi",
     due: (h, m) => h === 8 && m === 0,
