@@ -525,13 +525,13 @@ export async function GET(req: Request) {
 
     // ── C) REPORT Telegram ──
     const totSpendToday = [...todayMap.values()].reduce((s, x) => s + x.spend, 0);
-    const modeTag = mode === "hanis" ? " · Mod Hanis" : " · Mod lama";
-    const head = (dryrun ? "🤖 AUTO-PROFIT (DRY-RUN — tiada tindakan sebenar)" : "🤖 AUTO-PROFIT") + modeTag;
+    const modeTag = mode === "hanis" ? "" : " · Mod lama";
+    const head = (dryrun ? "🤖 SEMAKAN IKLAN EVIOR (ujian, iklan tak diubah)" : "🤖 SEMAKAN IKLAN EVIOR") + modeTag;
     const lines = [
       head,
       `Belanja hari ni: RM${totSpendToday.toFixed(0)} · budget harian: RM${totalBudget.toFixed(0)}/${CAP_TOTAL}`,
       "",
-      actions.length ? actions.join("\n") : "✅ Semua sihat — tiada pause/scale perlu.",
+      actions.length ? actions.join("\n") : "✅ Semua ok. Iklan tak diubah.",
       ...(health.length ? ["", "— SEMAKAN STRUKTUR —", ...health] : []),
     ];
     // Dry-run ujian boleh senyap (&notify=0) supaya owner tak dapat spam Telegram
@@ -541,6 +541,7 @@ export async function GET(req: Request) {
       ok: true,
       dryrun,
       mode,
+      tajuk: head,
       caps: { total: CAP_TOTAL, sg: SG_ADSET_CAP, adset: ADSET_CAP, todaySpendMin: SCALE_TODAY_SPEND_MIN, pixelFactor: { my: 0.5, sg: 0.5 } },
       health,
       totalBudget,
