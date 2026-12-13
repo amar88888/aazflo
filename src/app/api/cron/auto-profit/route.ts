@@ -63,7 +63,9 @@ const ADSET_BLEED_HIST_3D = 40; // mesti ada sejarah belanja 3hr >= ni (elak bun
 const CBO_MIN_ALIVE = 2;        // sentiasa simpan >= 2 angle hidup tiap campaign CBO
 
 // ── MOD HANIS (24 Nov 2026, owner: "try lah kalau tak ngam kita balik ke asal") ──
-// Suis: setting `engine_mode` = "hanis" (default) | "lama". Tukar: GET ?secret=..&mode=lama → terus balik engine asal.
+// Suis: setting `engine_mode` = "off" (default) | "hanis" | "lama". Tukar: GET ?secret=..&mode=off|hanis|lama.
+// 14 Dis 2026 (owner: "matikan je bot hanis, guna autopilot kita"): OFF = tiada apa diubah & tiada Telegram.
+// Iklan diurus SATU enjin sahaja: ops_scripts/autopilot.py (Windows task 08:30 MYT).
 // Beza dgn engine lama:
 //  1) SCALE lembut: +15% (bukan +20%), tunggu 72 jam antara naik; untung jatuh lepas naik → PATAH BALIK.
 //  2) PAGI 06:xx: ROAS 3 hari adset ≤ breakeven → turun bajet 20% (tutup lubang bleed malam, 8 Nov).
@@ -124,8 +126,11 @@ export async function GET(req: Request) {
     const actions: string[] = [];
     // Suis mod engine (rollback segera tanpa deploy)
     const modeParam = url.searchParams.get("mode");
-    if (modeParam === "hanis" || modeParam === "lama") await setSetting("engine_mode", modeParam);
-    const mode = ((await getSetting("engine_mode")) ?? "hanis") === "lama" ? "lama" : "hanis";
+    if (modeParam === "off" || modeParam === "hanis" || modeParam === "lama") await setSetting("engine_mode", modeParam);
+    const savedMode = (await getSetting("engine_mode")) ?? "off";
+    const mode = savedMode === "hanis" || savedMode === "lama" ? savedMode : "off";
+    // OFF mesti berhenti di sini — sebelum self-heal SG, penjaga bajet, pause, revive & scale.
+    if (mode === "off") return NextResponse.json({ ok: true, dryrun, mode, actions: [], message: "Enjin auto-profit dimatikan" });
     const nowMytH = new Date(Date.now() + 8 * 3600 * 1000);
     // Ujian: ?hour=6 / ?hour=15 HANYA dlm dry-run (simulasi semakan pagi/petang tanpa ubah apa-apa)
     const hourOverride = dryrun ? parseInt(url.searchParams.get("hour") ?? "", 10) : NaN;
