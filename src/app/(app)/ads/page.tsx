@@ -22,6 +22,11 @@ const PRESETS: { key: MetaDatePreset; label: string }[] = [
   { key: "maximum", label: "Semua" },
 ];
 
+const WIDE: MetaDatePreset[] = ["last_14d", "last_30d", "maximum"];
+
+// Ralat di pihak Meta (bukan token kita).
+const isMetaOutage = (msg: string) => /temporarily unavailable|unknown error|reduce the amount|try again|timed? ?out/i.test(msg);
+
 const rm = (n: number) => `RM${n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const num = (n: number) => n.toLocaleString("en-MY");
 
@@ -85,13 +90,27 @@ export default async function AdsPage({
   let campaigns: MetaInsightRow[] = [];
   let creatives: MetaCreativePerf[] = [];
   let error: string | null = null;
-  try {
-    [campaigns, creatives] = await Promise.all([
-      fetchInsights({ level: "campaign", datePreset: preset }),
-      fetchCreativePerformance({ datePreset: preset }),
+  let shown: MetaDatePreset = preset; // tempoh yang betul-betul dipapar
+  const load = (range: MetaDatePreset) =>
+    Promise.all([
+      fetchInsights({ level: "campaign", datePreset: range }),
+      fetchCreativePerformance({ datePreset: range }),
     ]);
+  try {
+    [campaigns, creatives] = await load(preset);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
+    // Meta kadang gagal untuk tempoh panjang sahaja (14 Dis 2026: 14 hari ke atas
+    // ralat, 7 hari OK). Papar 7 hari dengan label jelas, jangan page kosong.
+    if (WIDE.includes(preset) && isMetaOutage(error)) {
+      try {
+        [campaigns, creatives] = await load("last_7d");
+        shown = "last_7d";
+        error = null;
+      } catch {
+        // kekal ralat asal
+      }
+    }
   }
 
   const sum = summarize(campaigns);
@@ -119,7 +138,20 @@ export default async function AdsPage({
       {error && (
         <Card>
           <p className="text-sm text-red-600">Gagal tarik data Meta: {error}</p>
-          <p className="mt-1 text-xs text-slate-500">Semak token (mungkin expired) di Settings → Meta Ads.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {isMetaOutage(error)
+              ? "Masalah di pihak Meta, bukan token kita. Cuba tekan Hari ni atau 7 hari, atau buka semula sekejap lagi."
+              : "Semak token (mungkin expired) di Settings → Meta Ads."}
+          </p>
+        </Card>
+      )}
+
+      {!error && shown !== preset && (
+        <Card className="mb-4">
+          <p className="text-sm text-orange-600">
+            Meta tengah gagal bagi data &ldquo;{PRESETS.find((p) => p.key === preset)?.label}&rdquo;. Nombor di bawah
+            ialah <b>7 hari</b> sahaja.
+          </p>
         </Card>
       )}
 
