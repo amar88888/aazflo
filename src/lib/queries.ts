@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { orderFlags, type OrderFlag } from "@/lib/order-flags";
 import { PLATFORMS, DATA_START, SGD_TO_MYR, giftCostOf, type Platform } from "@/lib/constants";
+import { isReturned, stripReturned } from "@/lib/returns";
 
 // Order kedai SG dalam SGD — tukar total & harga item ke RM (in-memory) sebelum kira.
 // shippingFee SG dah dalam RM (RM17/RM25), jadi tak ditukar.
@@ -234,6 +235,8 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   const elapsed = Math.min(r.to.getTime(), Date.now()) - r.from.getTime();
   const prevCut = new Date(Math.max(r.prevFrom.getTime(), Math.min(r.prevTo.getTime(), r.prevFrom.getTime() + elapsed)));
   const partial = prevCut.getTime() < r.prevTo.getTime() - 60_000;
+  // Tempoh sebelum pun tak boleh lepasi DATA_START (5 Okt 2026).
+  const prevFloor = r.prevFrom < DATA_START ? DATA_START : r.prevFrom;
   const deltaLabel = partial ? `${r.deltaLabel} · masa sama` : r.deltaLabel;
 
   const [ordersRaw, prevOrdersRaw] = await Promise.all([
@@ -242,7 +245,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
       include: { items: { include: { product: true } } },
     }),
     db.order.findMany({
-      where: { orderedAt: { gte: r.prevFrom, lte: prevCut }, status: { in: ACTIVE_STATUSES } },
+      where: { orderedAt: { gte: prevFloor, lte: prevCut }, status: { in: ACTIVE_STATUSES } },
       include: { items: { include: { product: true } } },
     }),
   ]);
@@ -251,6 +254,12 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   const prevOrders = dedupeOrders(prevOrdersRaw);
   toMyr(orders);
   toMyr(prevOrders);
+  // Barang return: jualan & kos barang jadi 0, kos hantar kekal. `orders` untuk jumlah RM,
+  // `sold` untuk bilangan (order return bukan jualan).
+  const returned = stripReturned(orders);
+  const prevReturned = stripReturned(prevOrders);
+  const sold = orders.filter((o) => !isReturned(o));
+  const prevSold = prevOrders.filter((o) => !isReturned(o));
   const feeOf = (o: { platform: string; platformFee: number; total: number }) =>
     o.platformFee > 0 ? o.platformFee : o.total * ((feeRates[o.platform as Platform] ?? 0) / 100);
   const cogsOf = (o: {
@@ -270,7 +279,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   const delta = (a: number, b: number) => (b > 0 ? ((a - b) / b) * 100 : null);
 
   const revenue = sumRev(orders);
-  const orderCount = orders.length;
+  const orderCount = sold.length;
   const grossProfit = sumProfit(orders);
 
   // Tolak kos (iklan/tetap/lain) dalam tempoh → untung BERSIH sebenar
@@ -284,7 +293,6 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
 
   // Untung BERSIH tempoh SEBELUM (tolak iklan/kos juga) — supaya delta "vs semalam"
   // banding bersih-lawan-bersih, bukan bersih-lawan-kasar (dulu buat delta nampak merudum palsu).
-  const prevFloor = r.prevFrom < DATA_START ? DATA_START : r.prevFrom;
   const prevExpenses = await db.expense.findMany({ where: { date: { gte: prevFloor, lte: r.prevTo } } });
   // Kos iklan disimpan 1 baris/hari → untuk banding "masa sama", ambil bahagian hari yang dah lepas
   // sahaja (cth semalam sampai 11 pagi = 11/24 dari iklan semalam).
@@ -298,20 +306,21 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   const prevRevenue = sumRev(prevOrders);
   const prevCogs = prevOrders.reduce((s, o) => s + cogsOf(o), 0);
   const prevShip = prevOrders.reduce((s, o) => s + feeOf(o) + (o.shippingFee || 0), 0);
-  const prevCod = prevOrders.filter((o) => o.paymentMethod === "cod");
-  const curCod = orders.filter((o) => o.paymentMethod === "cod");
+  const prevCod = prevSold.filter((o) => o.paymentMethod === "cod");
+  const curCod = sold.filter((o) => o.paymentMethod === "cod");
   const ratio = (a: number, b: number) => (b > 0 ? a / b : null);
   const compareBase: CompareRow[] = [
     { label: "Sales", kind: "rm", cur: revenue, prev: prevRevenue },
-    { label: "Bil. order", kind: "num", cur: orders.length, prev: prevOrders.length },
-    { label: "AOV", kind: "rm", cur: ratio(revenue, orders.length), prev: ratio(prevRevenue, prevOrders.length) },
+    { label: "Bil. order", kind: "num", cur: sold.length, prev: prevSold.length },
+    { label: "AOV", kind: "rm", cur: ratio(revenue, sold.length), prev: ratio(prevRevenue, prevSold.length) },
     { label: "Order COD", kind: "num", cur: curCod.length, prev: prevCod.length },
     { label: "Duit iklan", kind: "rm", cur: adsSpend, prev: prevAds, costUp: true },
     { label: "ROAS", kind: "x", cur: ratio(revenue, adsSpend), prev: ratio(prevRevenue, prevAds) },
-    { label: "Kos iklan / order", kind: "rm", cur: ratio(adsSpend, orders.length), prev: ratio(prevAds, prevOrders.length), costUp: true },
+    { label: "Kos iklan / order", kind: "rm", cur: ratio(adsSpend, sold.length), prev: ratio(prevAds, prevSold.length), costUp: true },
     { label: "Nett Sales", kind: "rm", cur: revenue - adsSpend, prev: prevRevenue - prevAds },
     { label: "Kos produk", kind: "rm", cur: cogsTotal, prev: prevCogs, costUp: true },
     { label: "Shipping & fee", kind: "rm", cur: shipFeeTotal, prev: prevShip, costUp: true },
+    { label: "Return (dah tolak)", kind: "rm", cur: returned.value, prev: prevReturned.value, costUp: true },
     { label: "Kos lain", kind: "rm", cur: totalExpenses - adsSpend, prev: prevTotalExpenses - prevAds, costUp: true },
     { label: "Profit Bersih", kind: "rm", cur: profit, prev: prevNetProfit },
     { label: "Margin", kind: "pct", cur: revenue > 0 ? (profit / revenue) * 100 : null, prev: prevRevenue > 0 ? (prevNetProfit / prevRevenue) * 100 : null },
@@ -325,9 +334,9 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   });
 
   // Bayaran: online (duit dah masuk) vs COD (kutip masa hantar)
-  const onlineOrders = orders.filter(isOnlinePaid);
-  const codOrders = orders.filter((o) => o.paymentMethod === "cod");
-  const payUnknown = orders.filter((o) => o.platform === "woocommerce" && !o.paymentMethod).length;
+  const onlineOrders = sold.filter(isOnlinePaid);
+  const codOrders = sold.filter((o) => o.paymentMethod === "cod");
+  const payUnknown = sold.filter((o) => o.platform === "woocommerce" && !o.paymentMethod).length;
   const onlinePaidList = [...onlineOrders]
     .sort((a, b) => b.paidAt!.getTime() - a.paidAt!.getTime())
     .slice(0, 10)
@@ -346,7 +355,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     return {
       platform,
       revenue: po.reduce((s, o) => s + o.total, 0),
-      orders: po.length,
+      orders: po.filter((o) => !isReturned(o)).length,
       profit: po.reduce((s, o) => s + profitOf(o), 0),
     };
   });
@@ -371,7 +380,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     const k = o.store || "lain";
     const cur = storeMap.get(k) ?? { revenue: 0, orders: 0, profit: 0 };
     cur.revenue += o.total;
-    cur.orders += 1;
+    if (!isReturned(o)) cur.orders += 1;
     cur.profit += profitOf(o); // untung KASAR (sblm iklan)
     storeMap.set(k, cur);
   }
@@ -459,7 +468,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     periodDays: mytDays(r.to, floor),
     revenueDeltaPct: delta(revenue, sumRev(prevOrders)),
     profitDeltaPct: delta(profit, prevNetProfit),
-    ordersDeltaPct: delta(orderCount, prevOrders.length),
+    ordersDeltaPct: delta(orderCount, prevSold.length),
     onlinePaid: { orders: onlineOrders.length, revenue: sumRev(onlineOrders) },
     cod: { orders: codOrders.length, revenue: sumRev(codOrders) },
     payUnknown,
@@ -488,6 +497,8 @@ export type PnlData = {
   netProfit: number;
   marginPct: number;
   cogsUnmatchedItems: number;
+  returnedCount: number; // order return (jualan dah ditolak dari revenue)
+  returnedValue: number; // RM
 };
 
 export async function getPnlData(from: Date, to: Date): Promise<PnlData> {
@@ -498,6 +509,7 @@ export async function getPnlData(from: Date, to: Date): Promise<PnlData> {
     include: { items: { include: { product: true } } },
   });
   toMyr(orders);
+  const returned = stripReturned(orders); // jualan return ditolak, kos hantar kekal
 
   const revenue = orders.reduce((s, o) => s + o.total, 0);
   // Fee sebenar dari platform kalau ada; kalau tiada (cth: import CSV), anggar guna fee % setting
@@ -542,5 +554,7 @@ export async function getPnlData(from: Date, to: Date): Promise<PnlData> {
     netProfit,
     marginPct: revenue > 0 ? (netProfit / revenue) * 100 : 0,
     cogsUnmatchedItems,
+    returnedCount: returned.count,
+    returnedValue: returned.value,
   };
 }

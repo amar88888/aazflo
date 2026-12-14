@@ -72,7 +72,14 @@ export default async function PnlPage({
           <table className="w-full text-sm">
             <tbody>
               <tr className="border-b border-slate-100">
-                <td className="py-2.5 text-slate-600">Revenue</td>
+                <td className="py-2.5 text-slate-600">
+                  Revenue
+                  {pnl.returnedCount > 0 && (
+                    <span className="block text-xs text-slate-400">
+                      Dah tolak {pnl.returnedCount} barang return ({formatRM(pnl.returnedValue)})
+                    </span>
+                  )}
+                </td>
                 <td className="py-2.5 text-right font-medium">{formatRM(pnl.revenue)}</td>
               </tr>
               <tr className="border-b border-slate-100">

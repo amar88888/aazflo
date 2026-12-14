@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getPnlData } from "@/lib/queries";
+import { WHERE_NOT_RETURNED } from "@/lib/returns";
 import { formatRM } from "@/lib/format";
 import { PROFIT_TARGET } from "@/lib/constants";
 import { startOfDayMY, endOfDayMY } from "@/lib/myt";
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
     getPnlData(ds, de),
     db.order.groupBy({
       by: ["store"],
-      where: { orderedAt: { gte: ds, lte: de }, status: { in: ACTIVE } },
+      where: { orderedAt: { gte: ds, lte: de }, status: { in: ACTIVE }, ...WHERE_NOT_RETURNED },
       _count: true,
     }),
   ]);

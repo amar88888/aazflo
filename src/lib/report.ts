@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { getPnlData } from "@/lib/queries";
+import { WHERE_NOT_RETURNED } from "@/lib/returns";
 import { formatRM } from "@/lib/format";
 import { DATA_START, SGD_TO_MYR, PROFIT_TARGET } from "@/lib/constants";
 import { subDays, format } from "date-fns";
@@ -28,7 +29,7 @@ export async function buildDailyReport(opts: { yesterday?: boolean } = {}): Prom
   const de = endOfDay(day);
 
   const dayOrders = await db.order.findMany({
-    where: { orderedAt: { gte: ds, lte: de }, status: { in: ACTIVE } },
+    where: { orderedAt: { gte: ds, lte: de }, status: { in: ACTIVE }, ...WHERE_NOT_RETURNED },
     select: { store: true, total: true },
   });
   const byStore: Record<string, { n: number; rm: number }> = {};
@@ -77,6 +78,8 @@ export async function buildDailyReport(opts: { yesterday?: boolean } = {}): Prom
   L.push("<b>📈 Bulan Ni</b>");
   L.push(`• Untung bersih: <b>${formatRM(pnlMonth.netProfit)}</b> (${pnlMonth.marginPct.toFixed(1)}%)`);
   L.push(`• Jualan ${formatRM(pnlMonth.revenue)} · Iklan ${formatRM(pnlMonth.adsSpend)}`);
+  if (pnlMonth.returnedCount > 0)
+    L.push(`• Return dah ditolak: ${pnlMonth.returnedCount} order · ${formatRM(pnlMonth.returnedValue)}`);
   L.push("");
   L.push("<b>📦 Operasi</b>");
   L.push(`• AWB belum print: ${pendingAwb}`);

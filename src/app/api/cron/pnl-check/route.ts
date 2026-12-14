@@ -26,6 +26,8 @@ export async function GET(req: Request) {
     shipping: p.shipping,
     adsSpend: p.adsSpend,
     netProfit: p.netProfit,
+    returnedCount: p.returnedCount,
+    returnedValue: p.returnedValue,
     note: "netProfit sepatutnya = revenue - cogs - shipping - fees - adsSpend",
   });
 }
