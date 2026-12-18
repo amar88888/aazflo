@@ -7,7 +7,7 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
         <h1 className="heading-gradient text-2xl font-bold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-slate-400">{subtitle}</p>}
       </div>
-      {action && <div className="min-w-0 max-w-full overflow-x-auto">{action}</div>}
+      {action && <div className="w-full min-w-0 max-w-full sm:w-auto">{action}</div>}
     </div>
   );
 }
@@ -77,7 +77,7 @@ export function Badge({ children, color = "slate" }: { children: ReactNode; colo
     purple: "bg-violet-500/15 text-violet-300 ring-1 ring-violet-400/20",
   };
   return (
-    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${colors[color] ?? colors.slate}`}>
+    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${colors[color] ?? colors.slate}`}>
       {children}
     </span>
   );

@@ -36,7 +36,7 @@ export default async function InboxPage() {
   const initial = await listConversations();
   return (
     <div>
-      <PageHeader title="Inbox" subtitle="WhatsApp, Messenger & Instagram dalam satu tempat — bot AI jawab, staff ambil alih bila perlu" />
+      <PageHeader title="Inbox" subtitle="Bot jawab dulu, staff ambil alih bila perlu" />
       <InboxClient initial={initial} />
     </div>
   );

@@ -43,3 +43,24 @@ export function endOfYearMY(d: Date): Date {
 export function toMytWall(d: Date): Date {
   return new Date(d.getTime() + OFF);
 }
+
+// ── Bulan sebagai "YYYY-MM" ikut MYT. JANGAN format()/getMonth() pada startOfMonthMY: server UTC,
+// 1 Dis 00:00 MYT = 30 Nov 16:00 UTC → label jadi November & butang bulan lompat dua (baiki 18 Dis 2026).
+const BULAN = ["Jan", "Feb", "Mac", "Apr", "Mei", "Jun", "Jul", "Ogos", "Sep", "Okt", "Nov", "Dis"];
+export function dayKeyMY(d: Date): string {
+  return toMytWall(d).toISOString().slice(0, 10);
+}
+export function monthKeyMY(d: Date): string {
+  return dayKeyMY(d).slice(0, 7);
+}
+export function shiftMonth(key: string, n: number): string {
+  const [y, m] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+}
+export function monthLabel(key: string): string {
+  return `${BULAN[Number(key.slice(5)) - 1]} ${key.slice(0, 4)}`;
+}
+// Parameter URL ?month= → kunci sah, atau bulan ni.
+export function parseMonth(v: string | undefined): string {
+  return v && /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : monthKeyMY(new Date());
+}

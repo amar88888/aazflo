@@ -7,11 +7,12 @@ import {
   type CompareRow,
 } from "@/lib/queries";
 import { PeriodPicker } from "./period-picker";
-import { formatRM, formatPercent, formatDateTime } from "@/lib/format";
-import { ORDER_STATUSES, ORDER_STATUS_LABELS, PROFIT_TARGET, type OrderStatus } from "@/lib/constants";
+import { dayKeyMY } from "@/lib/myt";
+import { formatRM, formatPercent, formatDateTime, formatTime } from "@/lib/format";
+import { DATA_START, ORDER_STATUSES, ORDER_STATUS_LABELS, PROFIT_TARGET, type OrderStatus } from "@/lib/constants";
 import { PageHeader, Card, Badge } from "@/components/ui";
 import { RevenueProfitChart } from "@/components/charts";
-import { Printer, RotateCcw, PackageOpen } from "lucide-react";
+import { ChevronDown, Printer, RotateCcw, PackageOpen } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -38,7 +39,7 @@ function Delta({ v, cur, prev, label }: { v: number | null; cur: number; prev: n
   const up = v != null ? v >= 0 : cur >= prev;
   const cls = `mt-1 text-xs font-medium ${up ? "text-emerald-300" : "text-rose-300"}`;
   if (v == null) {
-    if (cur === 0 && prev === 0) return null;
+    if (prev === 0) return null; // tiada asas untuk banding
     return (
       <p className={cls}>
         {up ? "▲" : "▼"} <span className="t-sub font-normal">{label}: {prev < 0 ? `rugi ${rm0(-prev)}` : rm0(prev)}</span>
@@ -102,8 +103,7 @@ function fmtDiff(kind: CompareRow["kind"], v: number): string {
 // 📊 Bandingan auto — setiap sudut kiraan, server yang kira (tempoh semasa vs sebelum, masa sama).
 function CompareCard({ rows, curLabel, prevLabel }: { rows: CompareRow[]; curLabel: string; prevLabel: string }) {
   return (
-    <Card>
-      <SectionTitle right="auto · kemaskini setiap 15 min">📊 Bandingan Auto</SectionTitle>
+    <Fold title={`Banding dengan ${prevLabel}`} right={`${rows.length} angka`}>
       <div className="-mx-1 overflow-x-auto">
         <table className="w-full text-xs tabular-nums sm:text-sm">
           <thead>
@@ -122,12 +122,12 @@ function CompareCard({ rows, curLabel, prevLabel }: { rows: CompareRow[]; curLab
               return (
                 <tr key={r.label} className={`border-t border-white/5 ${bold ? "font-semibold" : ""}`}>
                   <td className="px-1 py-1.5 text-slate-600">{r.label}</td>
-                  <td className="px-1 py-1.5 text-right text-white">{fmtVal(r.kind, r.cur)}</td>
-                  <td className="px-1 py-1.5 text-right text-slate-400">{fmtVal(r.kind, r.prev)}</td>
-                  <td className={`px-1 py-1.5 text-right ${cls}`}>
+                  <td className="whitespace-nowrap px-1 py-1.5 text-right text-white">{fmtVal(r.kind, r.cur)}</td>
+                  <td className="whitespace-nowrap px-1 py-1.5 text-right text-slate-400">{fmtVal(r.kind, r.prev)}</td>
+                  <td className={`whitespace-nowrap px-1 py-1.5 text-right ${cls}`}>
                     {r.diff == null ? "—" : fmtDiff(r.kind, r.diff)}
                     {r.pct != null && (
-                      <span className="ml-1 text-[11px] opacity-80">
+                      <span className="block text-[11px] opacity-80 sm:ml-1 sm:inline">
                         ({Math.abs(r.pct) > DELTA_CAP ? `${r.pct > 0 ? "+" : "−"}${DELTA_CAP}%+` : `${r.pct > 0 ? "+" : r.pct < 0 ? "−" : ""}${Math.abs(r.pct).toFixed(0)}%`})
                       </span>
                     )}
@@ -139,9 +139,25 @@ function CompareCard({ rows, curLabel, prevLabel }: { rows: CompareRow[]; curLab
         </table>
       </div>
       <p className="mt-2 text-[11px] text-slate-500">
-        Banding {prevLabel}. Iklan tempoh lepas dikira ikut bahagian hari yang sama. % tak ditunjuk bila asas 0/rugi; lebih 300% ditunjuk "300%+".
+        Iklan tempoh lepas dikira ikut bahagian hari yang sama. % tak ditunjuk bila asas 0 atau rugi.
       </p>
-    </Card>
+    </Fold>
+  );
+}
+
+// Bahagian yang dilipat: tekan tajuk untuk buka. <details> asli browser, tiada JS.
+function Fold({ title, right, children }: { title: string; right?: string; children: ReactNode }) {
+  return (
+    <details className="glass-panel group rounded-2xl">
+      <summary className="tap flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+        <span>{title}</span>
+        <span className="flex shrink-0 items-center gap-2 text-xs font-normal text-slate-400">
+          {right}
+          <ChevronDown size={16} className="group-open:rotate-180" />
+        </span>
+      </summary>
+      <div className="px-5 pb-5">{children}</div>
+    </details>
   );
 }
 
@@ -181,7 +197,7 @@ export default async function DashboardPage({
 
   const alerts = [
     d.pendingAwb > 0 && { href: "/orders?status=pending", icon: Printer, color: "orange", text: `${d.pendingAwb} AWB belum print` },
-    d.returnsToHandle > 0 && { href: "/orders", icon: RotateCcw, color: "red", text: `${d.returnsToHandle} return perlu urus` },
+    d.returnsToHandle > 0 && { href: "/returns", icon: RotateCcw, color: "red", text: `${d.returnsToHandle} return perlu urus` },
     d.lowStockCount > 0 && { href: "/ops", icon: PackageOpen, color: "amber", text: `${d.lowStockCount} barang stok rendah` },
   ].filter(Boolean) as { href: string; icon: typeof Printer; color: string; text: string }[];
 
@@ -196,6 +212,8 @@ export default async function DashboardPage({
   const floorMark = (tFloor / tGoal) * 100;
   const hit = d.profit >= tGoal ? "goal" : d.profit >= tFloor ? "floor" : "below";
 
+  const expected = d.profit - d.returnLoss;
+
   // Ke mana duit pergi (dari Sales)
   const flow = [
     { label: "Sales", v: d.revenue, sign: "", cls: "text-white" },
@@ -209,109 +227,96 @@ export default async function DashboardPage({
     <div className="space-y-4">
       <PageHeader
         title="Dashboard"
-        subtitle={`${d.periodLabel} · ${d.orders} order · AOV ${formatRM(d.aov)}`}
+        subtitle={`${d.periodLabel} · data setakat ${formatTime(now)}`}
         action={
-          <div className="flex flex-col gap-2 sm:items-end">
-            <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/10 bg-white/5 p-0.5 text-sm backdrop-blur sm:flex">
-              {DASHBOARD_PERIODS.map((p) => (
-                <Link
-                  key={p.key}
-                  href={`/dashboard?p=${p.key}`}
-                  className={`whitespace-nowrap rounded-md px-2.5 py-1.5 text-center font-medium transition-colors ${
-                    !activeCustom && activePreset === p.key ? "text-white" : "text-slate-300 hover:bg-white/10"
-                  }`}
-                  style={!activeCustom && activePreset === p.key ? { background: "rgb(var(--m2-rgb))" } : undefined}
-                >
-                  {p.label}
-                </Link>
-              ))}
-            </div>
-            <PeriodPicker active={activeCustom} />
-          </div>
+          <PeriodPicker
+            active={activeCustom ?? { kind: "p", value: activePreset }}
+            presets={DASHBOARD_PERIODS.map((p) => ({ key: p.key, label: p.label }))}
+            today={dayKeyMY(now)}
+            start={dayKeyMY(DATA_START)}
+          />
         }
       />
 
-      {/* 1) Aliran duit: Sales → Iklan → Nett Sales → Profit Bersih */}
+      {/* 1) Jawapan utama: untung berapa, sampai target tak */}
+      <div className={`stat-card rounded-2xl p-5 ring-1 ${d.profit >= 0 ? "ring-emerald-400/40" : "ring-rose-400/40"}`}>
+        <p className="t-label text-xs font-semibold uppercase tracking-wider">Untung Bersih · {d.periodLabel}</p>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
+          <p className={`stat-value text-4xl font-bold tabular-nums ${profitTone}`}>{rm0(d.profit)}</p>
+          <p className="t-sub text-sm">margin {formatPercent(d.marginPct)}</p>
+        </div>
+        {d.returnLoss >= 1 && (
+          <p className="mt-2 text-sm text-amber-200">
+            Dijangka lepas return: <b className="tabular-nums">{rm0(expected)}</b>
+            <span className="t-sub block text-xs">
+              Anggaran: {formatPercent((d.returnRate ?? 0) * 100)} nilai COD biasanya balik.{" "}
+              {d.returned.orders > 0 ? `Baru ${d.returned.orders} order balik setakat ni.` : "Belum ada yang balik setakat ni."}
+            </span>
+          </p>
+        )}
+        <Delta v={d.profitDeltaPct} cur={expected} prev={d.profitPrev} label={d.deltaLabel} />
+        <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            className={`h-full rounded-full ${hit === "below" ? "bg-rose-500" : hit === "floor" ? "bg-amber-400" : "bg-emerald-500"}`}
+            style={{ width: `${tPct}%` }}
+          />
+          <div className="absolute top-0 h-full w-0.5 bg-white/70" style={{ left: `${floorMark}%` }} />
+        </div>
+        <p className="t-sub mt-2 text-xs">
+          {hit === "goal"
+            ? `🏆 Lepas sasaran ${rm0(tGoal)}.`
+            : hit === "floor"
+              ? `✅ Lepas minimum ${rm0(tFloor)}. ${rm0(tGoal - d.profit)} lagi ke sasaran.`
+              : `${rm0(tFloor - d.profit)} lagi ke minimum ${rm0(tFloor)}${d.periodDays > 1 ? ` (${d.periodDays} hari × ${rm0(PROFIT_TARGET.floor)})` : ""}.`}
+        </p>
+      </div>
+
+      {/* 2) Apa perlu dibuat sekarang */}
+      {alerts.length > 0 && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {alerts.map((a, i) => {
+                const Icon = a.icon;
+                const cls: Record<string, string> = {
+                  orange: "border-orange-400/30 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20",
+                  red: "border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20",
+                  amber: "border-amber-400/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20",
+                };
+                return (
+                  <Link key={i} href={a.href} className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm font-medium ${cls[a.color]}`}>
+                    <Icon size={15} /> {a.text}
+                  </Link>
+                );
+              })}
+        </div>
+      )}
+
+      {/* 3) Aliran duit: Sales → Iklan → Nett Sales */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Sales" value={rm0(d.revenue)}>
           <Delta v={d.revenueDeltaPct} cur={d.revenue} prev={d.revenuePrev} label={d.deltaLabel} />
         </Kpi>
+        <Kpi label="Order" value={String(d.orders)}>
+          <p className="t-sub mt-1 text-xs">Purata {rm0(d.aov)} seorang</p>
+        </Kpi>
         <Kpi label="Duit Iklan" value={rm0(d.adsSpend)} tone="text-rose-200">
           <p className={`mt-1 text-xs font-medium ${d.roas !== null && d.roas < 1.65 ? "text-rose-300" : "text-emerald-300"}`}>
             {d.roas !== null ? `ROAS ${d.roas.toFixed(2)}×` : "Tiada belanja"}
+            {d.roas !== null && d.orders > 0 && <span className="t-sub font-normal"> · {rm0(d.adsSpend / d.orders)}/order</span>}
           </p>
         </Kpi>
         <Kpi label="Nett Sales" value={rm0(d.nettSales)}>
           <p className="t-sub mt-1 text-xs">Sales tolak iklan</p>
         </Kpi>
-        <Kpi label="Profit Bersih" value={rm0(d.profit)} tone={profitTone} highlight={d.profit >= 0 ? "green" : "red"}>
-          <Delta v={d.profitDeltaPct} cur={d.profit} prev={d.profitPrev} label={d.deltaLabel} />
-          <p className="t-sub text-xs">Margin {formatPercent(d.marginPct)}</p>
-        </Kpi>
       </div>
 
-      {/* 1b) Bandingan auto semua sudut */}
-      <CompareCard rows={d.compare} curLabel={d.periodLabel} prevLabel={d.prevLabel} />
-
-      {/* 2) Cara bayar + Target */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <SectionTitle right={`${payTotal} order`}>💳 Cara Bayar</SectionTitle>
-          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-            <div className="h-full bg-emerald-400" style={{ width: `${onlinePct}%` }} />
-            <div className="h-full bg-amber-400" style={{ width: `${payTotal ? 100 - onlinePct : 0}%` }} />
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <div>
-              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" /> Online
-              </p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">{rm0(d.onlinePaid.revenue)}</p>
-              <p className="t-sub text-xs">
-                {d.onlinePaid.orders} order · {formatPercent(onlinePct)}
-              </p>
-              <p className="t-sub text-[11px]">Duit dah masuk</p>
-            </div>
-            <div>
-              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
-                <span className="h-2 w-2 rounded-full bg-amber-400" /> COD
-              </p>
-              <p className="mt-1 text-lg font-bold tabular-nums text-white">{rm0(d.cod.revenue)}</p>
-              <p className="t-sub text-xs">
-                {d.cod.orders} order · {formatPercent(payTotal ? 100 - onlinePct : 0)}
-              </p>
-              <p className="t-sub text-[11px]">Kutip masa hantar</p>
-            </div>
-          </div>
-          {d.payUnknown > 0 && (
-            <p className="mt-3 text-[11px] text-slate-500">{d.payUnknown} order belum ada data bayaran (terisi lepas sync Woo).</p>
-          )}
-        </Card>
-
-        <Card>
-          <SectionTitle right={`min ${rm0(tFloor)} · sasaran ${rm0(tGoal)}`}>🎯 Target Untung</SectionTitle>
-          <p className={`text-2xl font-bold tabular-nums ${hit === "below" ? "text-rose-300" : "text-emerald-300"}`}>
-            {rm0(d.profit)} <span className="text-sm font-medium text-slate-400">/ {rm0(tGoal)}</span>
-          </p>
-          <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-            <div
-              className={`h-full rounded-full ${hit === "below" ? "bg-rose-500" : hit === "floor" ? "bg-amber-400" : "bg-emerald-500"}`}
-              style={{ width: `${tPct}%` }}
-            />
-            <div className="absolute top-0 h-full w-0.5 bg-white/70" style={{ left: `${floorMark}%` }} />
-          </div>
-          <p className="mt-2 text-xs text-slate-400">
-            {hit === "goal"
-              ? "🏆 Sasaran tercapai."
-              : hit === "floor"
-                ? `✅ Lepas minimum. ${rm0(tGoal - d.profit)} lagi ke sasaran.`
-                : `${rm0(tFloor - d.profit)} lagi ke minimum ${rm0(tFloor)}.`}
-          </p>
-        </Card>
-      </div>
-
-      {/* 3) Ke mana duit pergi + Trend */}
+      {/* 4) Graf + ke mana duit pergi */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <SectionTitle right={d.trendNet ? "lepas tolak iklan" : "sebelum tolak iklan"}>
+            {d.trendNet ? "Sales & Untung Bersih" : "Sales ikut jam"}
+          </SectionTitle>
+          <RevenueProfitChart data={d.dailyTrend} profitLabel={d.trendNet ? "Untung Bersih" : "Untung Kasar"} />
+        </Card>
         <Card>
           <SectionTitle>Ke Mana Duit Pergi</SectionTitle>
           <div className="space-y-2.5">
@@ -342,13 +347,9 @@ export default async function DashboardPage({
             </div>
           </div>
         </Card>
-        <Card className="lg:col-span-2">
-          <SectionTitle>Trend Sales & Untung Kasar</SectionTitle>
-          <RevenueProfitChart data={d.dailyTrend} />
-        </Card>
       </div>
 
-      {/* 4) Ikut kedai + Produk */}
+      {/* 5) Ikut kedai + order terkini */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
           <SectionTitle>Untung Ikut Kedai</SectionTitle>
@@ -366,7 +367,7 @@ export default async function DashboardPage({
                 <tr key={s.store} className="border-b border-slate-100 last:border-0">
                   <td className="py-2.5 pr-2">
                     <p className="font-medium text-slate-800">{s.label}</p>
-                    {s.adsSpend > 0 && <p className="text-xs text-slate-400">iklan {rm0(s.adsSpend)}</p>}
+                    {s.adsSpend > 0 && <p className="whitespace-nowrap text-xs text-slate-400">iklan {rm0(s.adsSpend)}</p>}
                   </td>
                   <td className="py-2.5 pl-3 text-right tabular-nums">{s.orders}</td>
                   <td className="whitespace-nowrap py-2.5 pl-3 text-right tabular-nums">{rm0(s.revenue)}</td>
@@ -380,64 +381,6 @@ export default async function DashboardPage({
               {d.byStore.length === 0 && (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-slate-400">Belum ada order</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </Card>
-        <Card>
-          <SectionTitle>Produk Paling Untung</SectionTitle>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-                <th className="pb-2">Produk</th>
-                <th className="pb-2 pl-3 text-right">Unit</th>
-                <th className="pb-2 pl-3 text-right">Untung kasar</th>
-              </tr>
-            </thead>
-            <tbody>
-              {d.bestSellers.map((p) => (
-                <tr key={p.sku} className="border-b border-slate-100 last:border-0">
-                  <td className="py-2.5 pr-2 font-medium text-slate-800">{p.name}</td>
-                  <td className="py-2.5 pl-3 text-right tabular-nums">{p.quantity}</td>
-                  <td className="whitespace-nowrap py-2.5 pl-3 text-right font-semibold tabular-nums text-emerald-500">{rm0(p.profit)}</td>
-                </tr>
-              ))}
-              {d.bestSellers.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="py-6 text-center text-slate-400">Belum ada data jualan</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </Card>
-      </div>
-
-      {/* 5) Customer bayar online + Order terkini */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="!p-0">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <SectionTitle right={`${d.onlinePaid.orders} order`}>Customer Dah Bayar Online</SectionTitle>
-          </div>
-          <table className="w-full text-sm">
-            <tbody>
-              {d.onlinePaidList.slice(0, 8).map((o) => (
-                <tr key={o.id} className="border-b border-white/5 last:border-0">
-                  <td className="px-5 py-2.5">
-                    <p className="font-medium text-slate-800">{o.buyerName ?? "-"}</p>
-                    <p className="text-xs text-slate-400">
-                      #{o.platformOrderId} · {o.method}
-                    </p>
-                  </td>
-                  <td className="whitespace-nowrap px-5 py-2.5 text-right">
-                    <p className="font-semibold tabular-nums text-emerald-500">{formatRM(o.total)}</p>
-                    <p className="text-xs text-slate-500">{formatDateTime(o.paidAt)}</p>
-                  </td>
-                </tr>
-              ))}
-              {d.onlinePaidList.length === 0 && (
-                <tr>
-                  <td className="px-5 py-6 text-center text-slate-400">Belum ada bayaran online</td>
                 </tr>
               )}
             </tbody>
@@ -498,10 +441,97 @@ export default async function DashboardPage({
         </Card>
       </div>
 
-      {/* 6) Operasi: amaran + pipeline */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <SectionTitle>Pipeline Order</SectionTitle>
+      {/* 6) Cara bayar + produk */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card>
+          <SectionTitle right={`${payTotal} order`}>💳 Cara Bayar</SectionTitle>
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="h-full bg-emerald-400" style={{ width: `${onlinePct}%` }} />
+            <div className="h-full bg-amber-400" style={{ width: `${payTotal ? 100 - onlinePct : 0}%` }} />
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                <span className="h-2 w-2 rounded-full bg-emerald-400" /> Online
+              </p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-white">{rm0(d.onlinePaid.revenue)}</p>
+              <p className="t-sub text-xs">
+                {d.onlinePaid.orders} order · {formatPercent(onlinePct)}
+              </p>
+              <p className="t-sub text-[11px]">Duit dah masuk</p>
+            </div>
+            <div>
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <span className="h-2 w-2 rounded-full bg-amber-400" /> COD
+              </p>
+              <p className="mt-1 text-lg font-bold tabular-nums text-white">{rm0(d.cod.revenue)}</p>
+              <p className="t-sub text-xs">
+                {d.cod.orders} order · {formatPercent(payTotal ? 100 - onlinePct : 0)}
+              </p>
+              <p className="t-sub text-[11px]">Kutip masa hantar</p>
+            </div>
+          </div>
+          {d.payUnknown > 0 && (
+            <p className="mt-3 text-[11px] text-slate-500">{d.payUnknown} order belum ada data bayaran (terisi lepas sync Woo).</p>
+          )}
+        </Card>
+
+        <Card>
+          <SectionTitle>Produk Paling Untung</SectionTitle>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                <th className="pb-2">Produk</th>
+                <th className="pb-2 pl-3 text-right">Unit</th>
+                <th className="pb-2 pl-3 text-right">Untung kasar</th>
+              </tr>
+            </thead>
+            <tbody>
+              {d.bestSellers.map((p) => (
+                <tr key={p.sku} className="border-b border-slate-100 last:border-0">
+                  <td className="py-2.5 pr-2 font-medium text-slate-800">{p.name}</td>
+                  <td className="py-2.5 pl-3 text-right tabular-nums">{p.quantity}</td>
+                  <td className="whitespace-nowrap py-2.5 pl-3 text-right font-semibold tabular-nums text-emerald-500">{rm0(p.profit)}</td>
+                </tr>
+              ))}
+              {d.bestSellers.length === 0 && (
+                <tr>
+                  <td colSpan={3} className="py-6 text-center text-slate-400">Belum ada data jualan</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </Card>
+      </div>
+
+      {/* 7) Butiran: dilipat supaya page pendek */}
+      <CompareCard rows={d.compare} curLabel={d.periodLabel} prevLabel={d.prevLabel} />
+      <Fold title="Customer dah bayar online" right={`${d.onlinePaid.orders} order`}>
+          <table className="w-full text-sm">
+            <tbody>
+              {d.onlinePaidList.slice(0, 8).map((o) => (
+                <tr key={o.id} className="border-b border-white/5 last:border-0">
+                  <td className="px-5 py-2.5">
+                    <p className="font-medium text-slate-800">{o.buyerName ?? "-"}</p>
+                    <p className="text-xs text-slate-400">
+                      #{o.platformOrderId} · {o.method}
+                    </p>
+                  </td>
+                  <td className="whitespace-nowrap px-5 py-2.5 text-right">
+                    <p className="font-semibold tabular-nums text-emerald-500">{formatRM(o.total)}</p>
+                    <p className="text-xs text-slate-500">{formatDateTime(o.paidAt)}</p>
+                  </td>
+                </tr>
+              ))}
+              {d.onlinePaidList.length === 0 && (
+                <tr>
+                  <td className="px-5 py-6 text-center text-slate-400">Belum ada bayaran online</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+      </Fold>
+      <Fold title="Status semua order" right="sejak 5 Okt">
           <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-3">
             {ORDER_STATUSES.map((s) => {
               const count = d.statusCounts[s] ?? 0;
@@ -522,30 +552,7 @@ export default async function DashboardPage({
               );
             })}
           </div>
-        </Card>
-        <Card>
-          <SectionTitle>Perlu Tindakan</SectionTitle>
-          {alerts.length > 0 ? (
-            <div className="space-y-2">
-              {alerts.map((a, i) => {
-                const Icon = a.icon;
-                const cls: Record<string, string> = {
-                  orange: "border-orange-400/30 bg-orange-500/10 text-orange-300 hover:bg-orange-500/20",
-                  red: "border-rose-400/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20",
-                  amber: "border-amber-400/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20",
-                };
-                return (
-                  <Link key={i} href={a.href} className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${cls[a.color]}`}>
-                    <Icon size={15} /> {a.text}
-                  </Link>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-sm text-slate-400">✅ Semua beres.</p>
-          )}
-        </Card>
-      </div>
+      </Fold>
 
       <p className="pb-2 text-center text-[11px] text-slate-500">
         Angka sebenar dari order Woo. Meta Ads Manager tunjuk lebih (attribution) — untuk untung, percaya sini.

@@ -84,7 +84,8 @@ export function RevenueTrendChart({
   );
 }
 
-// Dot "live" berkelip di titik data terakhir line hijau — vibe real-time
+// Dot di titik data terakhir. JANGAN animate / guna filter SVG di sini: phone terpaksa lukis semula
+// graf 60x sesaat tanpa henti → semua butang rasa sangkut (18 Dis 2026).
 function livePulseDot(lastIndex: number, color: string) {
   return (p: { cx?: number; cy?: number; index?: number; key?: string }) => {
     const k = p.key ?? `ld${p.index}`;
@@ -92,24 +93,26 @@ function livePulseDot(lastIndex: number, color: string) {
     return (
       <g key={k}>
         <circle cx={p.cx} cy={p.cy} r={3.5} fill={color} />
-        <circle cx={p.cx} cy={p.cy} r={3.5} fill="none" stroke={color} strokeWidth={2}>
-          <animate attributeName="r" values="3.5;13" dur="1.6s" repeatCount="indefinite" />
-          <animate attributeName="opacity" values="0.9;0" dur="1.6s" repeatCount="indefinite" />
-        </circle>
+        <circle cx={p.cx} cy={p.cy} r={7} fill="none" stroke={color} strokeWidth={2} opacity={0.35} />
       </g>
     );
   };
 }
 
+// RM1.2k — paksi pendek supaya graf luas di phone
+const rmShort = (v: number) => (Math.abs(v) >= 1000 ? `${+(v / 1000).toFixed(1)}k` : `${v}`);
+
 export function RevenueProfitChart({
   data,
+  profitLabel,
 }: {
   data: { date: string; revenue: number; profit: number }[];
+  profitLabel: string;
 }) {
   const lastIndex = data.length - 1;
   return (
-    <ResponsiveContainer width="100%" height={280}>
-      <AreaChart data={data} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
+    <ResponsiveContainer width="100%" height={230}>
+      <AreaChart data={data} margin={{ top: 8, right: 4, left: 0, bottom: 0 }}>
         <defs>
           <linearGradient id="rev-grad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={PLATINUM} stopOpacity={0.28} />
@@ -119,24 +122,18 @@ export function RevenueProfitChart({
             <stop offset="0%" stopColor={PROFIT} stopOpacity={0.42} />
             <stop offset="100%" stopColor={PROFIT} stopOpacity={0.02} />
           </linearGradient>
-          <filter id="glow-prof" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor={PROFIT} floodOpacity="0.5" />
-          </filter>
-          <filter id="glow-plat" x="-20%" y="-20%" width="140%" height="140%">
-            <feDropShadow dx="0" dy="0" stdDeviation="2.5" floodColor={PLATINUM} floodOpacity="0.4" />
-          </filter>
         </defs>
         <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-        <XAxis dataKey="date" tick={{ fontSize: 11, fill: AXIS }} interval="preserveStartEnd" axisLine={false} tickLine={false} />
-        <YAxis tick={{ fontSize: 11, fill: AXIS }} width={70} tickFormatter={(v) => `RM${v}`} axisLine={false} tickLine={false} />
+        <XAxis dataKey="date" tick={{ fontSize: 11, fill: AXIS }} interval="preserveStartEnd" minTickGap={18} axisLine={false} tickLine={false} />
+        <YAxis tick={{ fontSize: 11, fill: AXIS }} width={38} tickFormatter={rmShort} axisLine={false} tickLine={false} />
         <Tooltip
           contentStyle={tooltipStyle}
           labelStyle={tooltipLabel}
-          formatter={(value: number, name: string) => [formatRM(value), name === "revenue" ? "Sales" : "Untung Kasar"]}
+          formatter={(value: number, name: string) => [formatRM(value), name === "revenue" ? "Sales" : profitLabel]}
         />
-        <Legend formatter={(v) => (v === "revenue" ? "Sales" : "Untung Kasar")} iconType="circle" wrapperStyle={{ color: "#cbd5e1", fontSize: 12 }} />
-        <Area type="monotone" dataKey="revenue" stroke={PLATINUM} strokeWidth={2.6} fill="url(#rev-grad)" fillOpacity={1} style={{ filter: "url(#glow-plat)" }} activeDot={{ r: 4, fill: PLATINUM, stroke: "#0b0f1e", strokeWidth: 2 }} />
-        <Area type="monotone" dataKey="profit" stroke={PROFIT} strokeWidth={2.8} fill="url(#prof-grad)" fillOpacity={1} style={{ filter: "url(#glow-prof)" }} dot={livePulseDot(lastIndex, PROFIT) as never} activeDot={{ r: 5, fill: PROFIT, stroke: "#0b0f1e", strokeWidth: 2 }} />
+        <Legend formatter={(v) => (v === "revenue" ? "Sales" : profitLabel)} iconType="circle" wrapperStyle={{ color: "#cbd5e1", fontSize: 12 }} />
+        <Area type="monotone" dataKey="revenue" stroke={PLATINUM} strokeWidth={2.6} fill="url(#rev-grad)" fillOpacity={1} isAnimationActive={false} activeDot={{ r: 4, fill: PLATINUM, stroke: "#0b0f1e", strokeWidth: 2 }} />
+        <Area type="monotone" dataKey="profit" stroke={PROFIT} strokeWidth={2.8} fill="url(#prof-grad)" fillOpacity={1} isAnimationActive={false} dot={livePulseDot(lastIndex, PROFIT) as never} activeDot={{ r: 5, fill: PROFIT, stroke: "#0b0f1e", strokeWidth: 2 }} />
       </AreaChart>
     </ResponsiveContainer>
   );

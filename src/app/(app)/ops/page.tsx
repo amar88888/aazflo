@@ -18,8 +18,7 @@ import {
   addCashTxnAction,
   deleteCashTxnAction,
 } from "./actions";
-import { format } from "date-fns";
-import { startOfDayMY as startOfDay, endOfDayMY as endOfDay } from "@/lib/myt";
+import { dayKeyMY, startOfDayMY as startOfDay, endOfDayMY as endOfDay } from "@/lib/myt";
 import { Users, Wallet, PackageOpen, ReceiptText, Trash2, FileText, Minus, Plus } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +43,7 @@ export default async function OpsPage() {
     : 0;
   const receiptsCount = await db.cashTxn.count({ where: { receiptPath: { not: null } } });
 
-  const today = format(now, "yyyy-MM-dd");
+  const today = dayKeyMY(now);
 
   return (
     <div>
@@ -78,7 +77,7 @@ export default async function OpsPage() {
           <h2 className="border-b border-slate-200 px-5 py-4 text-sm font-semibold text-slate-700">
             Stok Barang Packaging
           </h2>
-          <table className="w-full text-sm">
+          <table className="cards-sm w-full text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
                 <th className="px-5 py-2.5">Barang</th>
@@ -93,10 +92,10 @@ export default async function OpsPage() {
                 const low = s.currentStock <= s.reorderLevel;
                 return (
                   <tr key={s.id} className="border-b border-slate-100 last:border-0">
-                    <td className="px-5 py-3 font-medium text-slate-800">
+                    <td className="c-full px-5 py-3 font-medium text-slate-800">
                       {s.name} <span className="text-xs text-slate-400">({s.unit})</span>
                     </td>
-                    <td className="px-5 py-3">
+                    <td data-label="Stok" className="px-5 py-3">
                       <div className="flex items-center justify-center gap-1.5">
                         <form action={adjustStockAction.bind(null, s.id, -1)}>
                           <button className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-100" title="Kurang">
@@ -122,11 +121,11 @@ export default async function OpsPage() {
                         </form>
                       </div>
                     </td>
-                    <td className="px-5 py-3 text-center text-slate-500">{s.reorderLevel}</td>
-                    <td className="px-5 py-3">
+                    <td data-label="Reorder bila ≤" className="px-5 py-3 text-center text-slate-500">{s.reorderLevel}</td>
+                    <td data-label="Status" className="px-5 py-3">
                       <Badge color={low ? "red" : "green"}>{low ? "Perlu order" : "Cukup"}</Badge>
                     </td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="c-end px-5 py-3 text-right">
                       <form action={deleteSupplyAction.bind(null, s.id)}>
                         <button className="text-slate-400 hover:text-red-600" title="Padam">
                           <Trash2 size={15} />
@@ -267,7 +266,7 @@ export default async function OpsPage() {
         <Card className="lg:col-span-2 !p-0">
           <h2 className="border-b border-slate-200 px-5 py-4 text-sm font-semibold text-slate-700">Transaksi & Resit</h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="cards-sm w-full text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
                   <th className="px-5 py-2.5">Tarikh</th>
@@ -282,14 +281,14 @@ export default async function OpsPage() {
                 {txns.map((t) => (
                   <tr key={t.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
                     <td className="px-5 py-3 text-slate-500">{formatDate(t.date)}</td>
-                    <td className="px-5 py-3">
+                    <td className="c-grow px-5 py-3">
                       <p className="font-medium text-slate-800">{t.description ?? CASH_TYPE_LABELS[t.type as CashType]}</p>
                       <Badge color={t.type === "topup" ? "green" : t.type === "claim" ? "orange" : "blue"}>
                         {CASH_TYPE_LABELS[t.type as CashType] ?? t.type}
                       </Badge>
                     </td>
                     <td className="px-5 py-3 text-slate-500">{CASH_CATEGORY_LABELS[t.category as CashCategory] ?? t.category}</td>
-                    <td className={`px-5 py-3 text-right font-medium ${t.type === "topup" ? "text-emerald-600" : "text-red-600"}`}>
+                    <td className={`c-end px-5 py-3 text-right font-medium ${t.type === "topup" ? "text-emerald-600" : "text-red-600"}`}>
                       {t.type === "topup" ? "+" : "−"}{formatRM(t.amount)}
                     </td>
                     <td className="px-5 py-3">
@@ -301,7 +300,7 @@ export default async function OpsPage() {
                         <span className="text-slate-300">—</span>
                       )}
                     </td>
-                    <td className="px-5 py-3 text-right">
+                    <td className="c-end px-5 py-3 text-right">
                       <form action={deleteCashTxnAction.bind(null, t.id)}>
                         <button className="text-slate-400 hover:text-red-600" title="Padam">
                           <Trash2 size={15} />

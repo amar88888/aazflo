@@ -9,11 +9,12 @@ export default async function ProductsPage() {
   const products = await db.product.findMany({ orderBy: { name: "asc" } });
 
   // SKU dari order yang belum ada padanan produk — bantu user tahu apa nak setup
-  const unmatchedSkus = await db.orderItem.groupBy({
+  const known = new Set(products.flatMap((p) => [p.sku, p.wooSku]));
+  const unmatchedSkus = (await db.orderItem.groupBy({
     by: ["sku", "name"],
     where: { productId: null, sku: { not: null } },
     _count: true,
-  });
+  })).filter((u) => !known.has(u.sku)); // SKU dikenali dipadan sendiri masa kira (lib/order-data)
 
   return (
     <div>

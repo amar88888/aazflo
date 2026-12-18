@@ -233,7 +233,8 @@ function normalize(row: RawInsight, level: "campaign" | "adset" | "ad"): MetaIns
 
 async function graphGet(path: string, params: Record<string, string>, token: string) {
   const qs = new URLSearchParams({ ...params, access_token: token });
-  const res = await fetch(`${GRAPH}/${path}?${qs}`, { cache: "no-store" });
+  // Had masa: kalau Meta tergantung, tunjuk ralat — jangan page tunggu selamanya.
+  const res = await fetch(`${GRAPH}/${path}?${qs}`, { cache: "no-store", signal: AbortSignal.timeout(30_000) });
   const json = await res.json();
   if (!res.ok || json.error) {
     const msg = json.error?.message || `HTTP ${res.status}`;

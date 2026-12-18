@@ -1,6 +1,7 @@
 // Tanda auto pada senarai order (dashboard + Orders & AWB) — supaya Amar/staff tak perlu semak sendiri:
 //   • "Double?"        — pelanggan SAMA (telefon) order jenama SAMA 2 kali dalam 24 jam → sahkan dulu
 //   • "Pelanggan sama" — telefon sama, jenama LAIN (cth Facelim SG + Maxlim SG) → BUKAN double, 2 produk
+//   • "Pernah return"  — nombor ni pernah tolak barang COD sebelum ni → sahkan sebelum pos
 //   • "AWB gagal"      — plugin NinjaVan gagal push (cth token mati) → order takkan dapat AWB sendiri
 // Fungsi tulen (tiada DB) — selamat diguna di server component mana-mana.
 
@@ -33,6 +34,8 @@ export type FlagInput = {
   orderedAt: Date | string;
   awbError?: string | null;
   trackingNo?: string | null;
+  paymentMethod?: string | null;
+  deliveryStatus?: string;
 };
 
 export type OrderFlag = { color: "red" | "purple" | "orange"; text: string; title: string };
@@ -40,7 +43,8 @@ export type OrderFlag = { color: "red" | "purple" | "orange"; text: string; titl
 const WINDOW_MS = 24 * 3600_000;
 
 // `targets` = order yang nak dipapar; `pool` = order rujukan (cth 3 hari terakhir) untuk cari pasangan.
-export function orderFlags(targets: FlagInput[], pool: FlagInput[]): Map<string, OrderFlag[]> {
+// `returns` = telefon → return lepas (lib/joy-buyer getPastReturns).
+export function orderFlags(targets: FlagInput[], pool: FlagInput[], returns?: Map<string, { id: string; at: number }[]>): Map<string, OrderFlag[]> {
   const out = new Map<string, OrderFlag[]>();
   const byPhone = new Map<string, FlagInput[]>();
   for (const o of pool) {
@@ -57,6 +61,15 @@ export function orderFlags(targets: FlagInput[], pool: FlagInput[]): Map<string,
     const ph = normPhone(o.buyerPhone);
     if (o.status !== "cancelled" && ph.length >= 7) {
       const t = new Date(o.orderedAt).getTime();
+      const open = ["pending", "printed", "shipped"].includes(o.status) && o.deliveryStatus !== "returned";
+      const past = open && o.paymentMethod === "cod" ? (returns?.get(ph) ?? []).filter((r) => r.at < t) : [];
+      if (past.length) {
+        flags.push({
+          color: "red",
+          text: `Pernah return ×${past.length}`,
+          title: `Return lepas: ${past.map((r) => "#" + r.id).join(", ")} — sahkan dgn pelanggan sebelum pos`,
+        });
+      }
       const mates = (byPhone.get(ph) ?? []).filter(
         (x) => x.id !== o.id && Math.abs(new Date(x.orderedAt).getTime() - t) <= WINDOW_MS,
       );

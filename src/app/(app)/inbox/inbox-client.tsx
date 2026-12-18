@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDate, formatTime } from "@/lib/format";
+import { dayKeyMY } from "@/lib/myt";
 import { useEffect, useRef, useState, useTransition, useCallback } from "react";
 import {
   Send,
@@ -56,11 +58,8 @@ function ident(c: { waId: string; channel: string }) {
 function timeShort(iso: string | null) {
   if (!iso) return "";
   const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  return sameDay
-    ? d.toLocaleTimeString("ms-MY", { hour: "2-digit", minute: "2-digit", hour12: false })
-    : d.toLocaleDateString("ms-MY", { day: "2-digit", month: "short" });
+  if (Number.isNaN(d.getTime())) return "";
+  return dayKeyMY(d) === dayKeyMY(new Date()) ? formatTime(d) : formatDate(d).slice(0, -5); // buang tahun
 }
 
 function StatusTick({ status }: { status: string | null }) {
@@ -190,34 +189,34 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
   const needHumanCount = convos.filter((c) => c.needsHuman && !c.done).length;
 
   return (
-    <div className="flex h-[calc(100vh-9rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div className="glass-panel flex h-[calc(100dvh-12rem)] min-h-[22rem] sm:h-[calc(100dvh-9rem)] overflow-hidden rounded-2xl">
       {/* Senarai perbualan */}
       <div className={`flex w-full flex-col border-r border-slate-200 sm:w-[22rem] ${selId ? "hidden sm:flex" : "flex"}`}>
-        <div className="flex border-b border-slate-100 text-xs">
+        <div className="flex border-b border-slate-100 text-[13px]">
           {TABS.map((t) => {
             const n = byCh.filter((c) => inTab(c, t.key)).length;
             return (
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
-                className={`flex-1 border-b-2 px-1 py-2.5 font-medium transition-colors ${
-                  tab === t.key ? "border-emerald-500 text-emerald-600" : "border-transparent text-slate-500 hover:text-slate-700"
+                className={`tap flex-1 whitespace-nowrap border-b-2 px-0.5 py-3 font-medium ${
+                  tab === t.key ? "border-emerald-400 text-emerald-300" : "border-transparent text-slate-300"
                 }`}
               >
                 {t.label}
-                <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] ${tab === t.key ? "bg-emerald-50" : "bg-slate-100"}`}>{n}</span>
+                <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[11px] tabular-nums ${tab === t.key ? "bg-emerald-500/20" : "bg-white/10"}`}>{n}</span>
               </button>
             );
           })}
         </div>
         <div className="space-y-2 border-b border-slate-100 p-3">
           <div className="relative">
-            <Search size={15} className="absolute left-2.5 top-2.5 text-slate-400" />
+            <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-300" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Cari nama / nombor…"
-              className="w-full rounded-lg border border-slate-300 py-2 pl-8 pr-3 text-sm"
+              className="w-full rounded-lg border border-white/15 bg-white/5 py-2.5 pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-400"
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -227,30 +226,30 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
                 <button
                   key={c.key}
                   onClick={() => setCh(c.key)}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    ch === c.key ? "border-emerald-500 bg-emerald-50 text-emerald-700" : "border-slate-200 text-slate-500 hover:bg-slate-50"
+                  className={`tap rounded-full border px-3 py-1.5 text-xs font-medium ${
+                    ch === c.key ? "border-emerald-400 bg-emerald-500/20 text-emerald-200" : "border-white/10 text-slate-300"
                   }`}
                 >
                   {c.key !== "all" && <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${CH_STYLE[c.key].dot}`} />}
-                  {c.label} <span className="text-slate-400">{n}</span>
+                  {c.label} <span className="opacity-70">{n}</span>
                 </button>
               );
             })}
           </div>
           {needHumanCount > 0 && (
-            <p className="flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] font-medium text-amber-700">
+            <p className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-3 py-2 text-xs font-medium text-amber-200">
               <Hand size={12} /> {needHumanCount} perbualan perlu manusia
             </p>
           )}
         </div>
-        <div className="flex-1 overflow-y-auto">
+        <div className="flex-1 overflow-y-auto overscroll-contain">
           {filtered.length === 0 && <p className="p-6 text-center text-sm text-slate-400">Tiada perbualan di sini.</p>}
           {filtered.map((c) => (
             <button
               key={c.id}
               onClick={() => pick(c)}
-              className={`flex w-full items-start gap-3 border-b border-slate-50 px-3 py-3 text-left transition-colors hover:bg-slate-50 ${
-                selId === c.id ? "bg-indigo-50/60" : ""
+              className={`flex w-full items-start gap-3 border-b border-white/5 px-3 py-3.5 text-left active:bg-white/10 sm:hover:bg-white/5 ${
+                selId === c.id ? "bg-white/10" : ""
               }`}
             >
               <div className="relative flex-shrink-0">
@@ -259,26 +258,26 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
                 >
                   {(c.name ?? c.waId.replace(/^(fbc|igc|fb|ig):/, "")).slice(0, 2).toUpperCase()}
                 </div>
-                <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-white ${CH_STYLE[c.channel]?.dot ?? "bg-slate-400"}`} />
+                <span className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#0f1426] ${CH_STYLE[c.channel]?.dot ?? "bg-slate-400"}`} />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-slate-800">{c.name || ident(c)}</span>
-                  <span className="flex-shrink-0 text-[11px] text-slate-400">{timeShort(c.lastMessageAt)}</span>
+                  <span className="truncate text-[15px] font-semibold text-white">{c.name || ident(c)}</span>
+                  <span className="flex-shrink-0 text-xs text-slate-300">{timeShort(c.lastMessageAt)}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs text-slate-500">
+                  <span className="line-clamp-2 break-words text-[13px] leading-snug text-slate-300">
                     {c.lastDirection === "out" ? (c.lastBot ? "🤖 " : "Awak: ") : ""}
                     {c.preview}
                   </span>
                   {c.unread > 0 && (
-                    <span className="flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-emerald-500 px-1.5 text-[11px] font-semibold text-white">
+                    <span className="flex h-5 min-w-5 flex-shrink-0 items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[11px] font-semibold text-white">
                       {c.unread}
                     </span>
                   )}
                 </div>
                 {c.needsHuman && !c.done && (
-                  <span className="mt-1 inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700">
+                  <span className="mt-1 inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-200">
                     <Hand size={10} /> Perlu manusia
                   </span>
                 )}
@@ -299,30 +298,30 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
-              <button onClick={() => setSelId(null)} className="text-slate-400 sm:hidden">←</button>
+              <button onClick={() => setSelId(null)} aria-label="Balik ke senarai" className="tap -ml-2 flex h-11 w-11 items-center justify-center rounded-lg text-xl text-slate-200 sm:hidden">←</button>
               <div
                 className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br ${CH_STYLE[sel.channel]?.avatar ?? CH_STYLE.whatsapp.avatar} text-xs font-semibold text-white`}
               >
                 {(sel.name ?? sel.waId.replace(/^(fbc|igc|fb|ig):/, "")).slice(0, 2).toUpperCase()}
               </div>
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-slate-800">{sel.name || ident(sel)}</p>
-                <p className="text-xs text-slate-400">{ident(sel)}</p>
+                <p className="truncate text-[15px] font-semibold text-white">{sel.name || ident(sel)}</p>
+                {sel.name && <p className="text-xs text-slate-400">{ident(sel)}</p>}
               </div>
               <div className="ml-auto flex flex-wrap items-center gap-1.5">
                 <button
                   onClick={toggleBot}
                   title={sel.botPaused ? "Hidupkan bot untuk pelanggan ini" : "Matikan bot — staff ambil alih"}
-                  className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    sel.botPaused ? "border-slate-300 text-slate-500 hover:bg-slate-50" : "border-violet-300 text-violet-600 hover:bg-violet-50"
+                  className={`flex items-center gap-1 tap rounded-lg border px-3 py-2 text-xs font-medium ${
+                    sel.botPaused ? "border-white/20 text-slate-300" : "border-violet-400/50 bg-violet-500/15 text-violet-200"
                   }`}
                 >
                   <Bot size={12} /> {sel.botPaused ? "Bot OFF" : "Bot ON"}
                 </button>
                 <button
                   onClick={toggleDone}
-                  className={`flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                    sel.done ? "border-slate-300 text-slate-600 hover:bg-slate-50" : "border-emerald-300 text-emerald-600 hover:bg-emerald-50"
+                  className={`flex items-center gap-1 tap rounded-lg border px-3 py-2 text-xs font-medium ${
+                    sel.done ? "border-white/20 text-slate-300" : "border-emerald-400/50 bg-emerald-500/15 text-emerald-200"
                   }`}
                 >
                   {sel.done ? <RotateCcw size={12} /> : <CircleCheck size={12} />}
@@ -330,7 +329,7 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
                 </button>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                    windowOpen ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
+                    windowOpen ? "bg-emerald-500/15 text-emerald-200" : "bg-amber-500/15 text-amber-200"
                   }`}
                 >
                   {sel.channel.endsWith("_comment") ? "Balas awam pada komen" : windowOpen ? "Boleh balas (24j)" : "Tetingkap tutup"}
@@ -339,32 +338,32 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
             </div>
 
             {sel.needsHuman && (
-              <p className="flex items-center gap-1.5 border-b border-amber-100 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+              <p className="flex items-center gap-1.5 border-b border-amber-400/20 bg-amber-500/15 px-4 py-2 text-xs text-amber-200">
                 <Hand size={13} /> Bot serahkan perbualan ini kepada staff. Balas di bawah — bot akan berhenti untuk pelanggan ini.
               </p>
             )}
 
-            <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto bg-slate-50 px-4 py-4">
+            <div ref={scrollRef} className="flex-1 space-y-2 overflow-y-auto overscroll-contain bg-black/25 px-3 py-4 sm:px-4">
               {thread.map((m) => (
                 <div key={m.id} className={`flex ${m.direction === "out" ? "justify-end" : "justify-start"}`}>
                   <div
-                    className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm shadow-sm ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[15px] leading-relaxed sm:max-w-[75%] ${
                       m.direction === "out"
                         ? m.bot
-                          ? "rounded-br-sm bg-violet-500 text-white"
-                          : "rounded-br-sm bg-emerald-500 text-white"
-                        : "rounded-bl-sm bg-white text-slate-800"
+                          ? "rounded-br-sm bg-violet-800 text-white"
+                          : "rounded-br-sm bg-emerald-700 text-white"
+                        : "rounded-bl-sm bg-[#232c4a] text-slate-100"
                     }`}
                   >
                     {m.bot && (
-                      <p className="mb-0.5 flex items-center gap-1 text-[10px] font-medium text-violet-100">
+                      <p className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-violet-100">
                         <Bot size={10} /> Bot
                       </p>
                     )}
                     <p className="whitespace-pre-wrap break-words">{m.body}</p>
                     <div
-                      className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${
-                        m.direction === "out" ? "text-white/80" : "text-slate-400"
+                      className={`mt-0.5 flex items-center justify-end gap-1 text-[11px] ${
+                        m.direction === "out" ? "text-white/80" : "text-slate-300"
                       }`}
                     >
                       <span>{timeShort(m.timestamp)}</span>
@@ -379,11 +378,11 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
 
             <div className="border-t border-slate-200 p-3">
               {!windowOpen && (
-                <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                <p className="mb-2 rounded-lg bg-amber-500/15 px-3 py-2 text-xs text-amber-200">
                   ⚠️ Dah lebih 24 jam sejak pelanggan mesej. Balasan biasa akan ditolak Meta — tunggu pelanggan mesej semula.
                 </p>
               )}
-              {err && <p className="mb-2 text-xs text-red-600">{err}</p>}
+              {err && <p className="mb-2 text-xs text-rose-300">{err}</p>}
               <div className="flex items-end gap-2">
                 <textarea
                   value={draft}
@@ -396,12 +395,12 @@ export function InboxClient({ initial }: { initial: Conversation[] }) {
                   }}
                   rows={1}
                   placeholder={windowOpen ? "Taip balasan… (Enter hantar)" : "Tetingkap 24 jam tutup"}
-                  className="max-h-32 min-h-[42px] flex-1 resize-none rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+                  className="max-h-32 min-h-[42px] flex-1 resize-none rounded-lg border border-white/15 bg-white/5 px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-400"
                 />
                 <button
                   onClick={submit}
                   disabled={pending || !draft.trim()}
-                  className="flex h-[42px] w-[42px] flex-shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-white transition-colors hover:bg-emerald-600 disabled:opacity-40"
+                  className="flex h-[42px] w-[42px] flex-shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white transition-colors hover:bg-emerald-500 disabled:opacity-40"
                 >
                   {pending ? <RefreshCw size={17} className="animate-spin" /> : <Send size={17} />}
                 </button>

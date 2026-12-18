@@ -180,7 +180,7 @@ export function AwbOrdersTable({
     <div>
       {/* Bulk print per platform (SATU platform satu fail) */}
       {platformsWithPending.length > 0 && (
-        <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4 backdrop-blur">
+        <div className="mb-4 rounded-xl border border-white/10 bg-white/5 p-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
             Print AWB pukal — setiap platform fail berasingan
           </p>
@@ -201,7 +201,7 @@ export function AwbOrdersTable({
 
       {/* Toolbar bila ada order dipilih */}
       {selected.size > 0 && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-400/30 bg-violet-500/10 px-4 py-3 backdrop-blur">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-violet-400/30 bg-violet-500/10 px-4 py-3">
           <div className="text-sm text-violet-100">
             <span className="font-semibold">{selected.size} order dipilih</span>
             {Object.keys(selectedByPlatform).length > 0 && (
@@ -231,7 +231,12 @@ export function AwbOrdersTable({
       {msg && <p className="mb-3 text-sm text-emerald-600">{msg}</p>}
 
       <div className="glass-panel overflow-x-auto rounded-2xl">
-        <table className="w-full text-sm">
+        {/* Kepala jadual disorok di phone → pilih semua di sini */}
+        <label className="flex h-11 items-center gap-3 border-b border-white/10 px-4 text-sm text-slate-300 sm:hidden">
+          <input type="checkbox" checked={allSelected} onChange={toggleAll} className="h-5 w-5 accent-violet-600" />
+          Pilih semua ({orders.length})
+        </label>
+        <table className="cards-sm w-full text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
               <th className="px-4 py-3">
@@ -269,7 +274,7 @@ export function AwbOrdersTable({
                     className="h-4 w-4 rounded border-slate-300 accent-violet-600"
                   />
                 </td>
-                <td className="px-4 py-3">
+                <td className="c-grow px-4 py-3">
                   <p className="font-medium text-slate-800">{o.platformOrderId}</p>
                   {o.buyerName && <p className="text-xs text-slate-400">{o.buyerName}</p>}
                   {o.flags && o.flags.length > 0 && (
@@ -295,18 +300,18 @@ export function AwbOrdersTable({
                     <span className="mt-1 block text-xs font-medium text-violet-600">{o.store}</span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-slate-600">{o.items || "-"}</td>
+                <td className="c-full px-4 py-3 text-slate-600">{o.items || "-"}</td>
                 {!isStaff && (
-                  <td className="px-4 py-3 text-right font-medium">
+                  <td data-label="Total" className="px-4 py-3 text-right font-medium">
                     {o.currency === "SGD" ? `S$${o.total.toFixed(2)}` : formatRM(o.total)}
                   </td>
                 )}
-                <td className="px-4 py-3">
+                <td data-label="Status AWB" className="px-4 py-3">
                   <Badge color={STATUS_COLORS[o.status]}>
                     {ORDER_STATUS_LABELS[o.status as OrderStatus] ?? o.status}
                   </Badge>
                 </td>
-                <td className="px-4 py-3">
+                <td data-label="Penghantaran" className="px-4 py-3">
                   <div className="flex flex-col items-start gap-1">
                     <Badge color={DELIVERY_STATUS_COLORS[o.deliveryStatus as DeliveryStatus] ?? "slate"}>
                       {DELIVERY_STATUS_LABELS[o.deliveryStatus as DeliveryStatus] ?? o.deliveryStatus}
@@ -328,7 +333,7 @@ export function AwbOrdersTable({
                     )}
                   </div>
                 </td>
-                <td className="px-4 py-3 text-slate-500">{formatDateTime(o.orderedAt)}</td>
+                <td data-label="Masa order" className="px-4 py-3 text-slate-500">{formatDateTime(o.orderedAt)}</td>
                 <td className="px-4 py-3">
                   {o.status === "pending" && (
                     <form action={markPrintedAction.bind(null, o.id)}>

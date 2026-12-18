@@ -1,17 +1,23 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Badge } from "@/components/ui";
-import { PlatformBadge } from "@/components/platform-icon";
 import { formatRM, formatDateTime } from "@/lib/format";
 import {
   RETURN_STATUSES,
   RETURN_STATUS_LABELS,
   RETURN_STATUS_COLORS,
-  type Platform,
   type ReturnStatus,
 } from "@/lib/constants";
 import { updateReturnAction, markCancelAction, clearReturnAction } from "./actions";
+
+export type ReturnKind = "return" | "unpaid" | "cancel";
+
+const TABS: { key: ReturnKind; label: string; hint: string }[] = [
+  { key: "return", label: "Return", hint: "Barang dah dipos, pembeli pulangkan." },
+  { key: "unpaid", label: "Tak bayar", hint: "Pilih bayar online tapi berhenti di page bayaran. Barang tak dipos, tiada duit hilang." },
+  { key: "cancel", label: "Batal", hint: "Order yang dibatalkan atas sebab lain." },
+];
 
 export type ReturnRow = {
   id: string;
@@ -24,12 +30,14 @@ export type ReturnRow = {
   returnReason: string | null;
   status: string;
   orderedAt: string;
-  kind: "return" | "cancel";
+  kind: ReturnKind;
+  paid: boolean;
   itemsSummary: string;
 };
 
-export function ReturnsTable({ rows }: { rows: ReturnRow[] }) {
+export function ReturnsTable({ rows, counts }: { rows: ReturnRow[]; counts: Record<ReturnKind, number> }) {
   const [openId, setOpenId] = useState<string | null>(null);
+  const [tab, setTab] = useState<ReturnKind>("return");
 
   if (rows.length === 0) {
     return (
@@ -42,68 +50,68 @@ export function ReturnsTable({ rows }: { rows: ReturnRow[] }) {
     );
   }
 
+  const shown = rows.filter((r) => r.kind === tab);
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-sm">
-        <thead>
-          <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
-            <th className="pb-2 pl-1">Order / Pembeli</th>
-            <th className="pb-2">Platform</th>
-            <th className="pb-2">Jenis</th>
-            <th className="pb-2">Status</th>
-            <th className="pb-2 text-right">Jumlah</th>
-            <th className="pb-2 text-right">Refund</th>
-            <th className="pb-2 text-right">Tarikh</th>
-            <th className="pb-2 text-right pr-1"></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const open = openId === r.id;
-            return (
-              <Fragment key={r.id}>
-                <tr className="border-b border-slate-100 hover:bg-slate-50/70">
-                  <td className="py-2.5 pl-1">
-                    <p className="font-medium text-slate-800">{r.platformOrderId}</p>
-                    <p className="text-xs text-slate-400">{r.buyerName ?? "-"} · {r.itemsSummary}</p>
-                  </td>
-                  <td className="py-2.5">
-                    <PlatformBadge platform={r.platform as Platform} size={16} />
-                  </td>
-                  <td className="py-2.5">
-                    {r.kind === "cancel" ? (
-                      <Badge color="slate">Batal</Badge>
-                    ) : (
-                      <Badge color="orange">Return</Badge>
-                    )}
-                  </td>
-                  <td className="py-2.5">
-                    {r.kind === "cancel" ? (
-                      <span className="text-xs text-slate-500">Order dibatalkan</span>
-                    ) : (
+    <div>
+      <div className="mb-2 grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/5 p-1 sm:max-w-md">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            aria-pressed={tab === t.key}
+            onClick={() => {
+              setTab(t.key);
+              setOpenId(null);
+            }}
+            className={`tap flex h-11 items-center justify-center whitespace-nowrap rounded-lg px-2 text-xs font-medium sm:h-9 ${tab === t.key ? "tap-on" : "text-slate-300"}`}
+          >
+            {t.label} ({counts[t.key]})
+          </button>
+        ))}
+      </div>
+      <p className="px-1 pb-2 text-xs text-slate-500">
+        {TABS.find((t) => t.key === tab)!.hint}
+        {counts[tab] > shown.length && ` Papar ${shown.length} terbaru.`}
+      </p>
+
+      {shown.length === 0 && <p className="py-10 text-center text-sm text-slate-500">Tiada rekod 🎉</p>}
+      <ul className="divide-y divide-white/10">
+        {shown.map((r) => {
+          const open = openId === r.id;
+          return (
+            <li key={r.id} className="px-1 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 font-medium text-slate-800">
+                    #{r.platformOrderId}
+                    {r.kind === "return" && (
                       <Badge color={RETURN_STATUS_COLORS[r.returnStatus as ReturnStatus] ?? "slate"}>
-                        {RETURN_STATUS_LABELS[r.returnStatus as ReturnStatus] ?? r.returnStatus}
+                        {r.returnStatus === "none" ? "Dipulangkan" : (RETURN_STATUS_LABELS[r.returnStatus as ReturnStatus] ?? r.returnStatus)}
                       </Badge>
                     )}
-                  </td>
-                  <td className="py-2.5 text-right text-slate-600">{formatRM(r.total)}</td>
-                  <td className="py-2.5 text-right font-semibold text-red-600">
-                    {r.refundAmount > 0 ? `-${formatRM(r.refundAmount)}` : "—"}
-                  </td>
-                  <td className="py-2.5 text-right text-xs text-slate-500">{formatDateTime(r.orderedAt)}</td>
-                  <td className="py-2.5 pr-1 text-right">
+                    {r.kind === "cancel" && r.paid && <Badge color="red">Dah bayar, semak</Badge>}
+                  </p>
+                  <p className="mt-0.5 break-words text-xs text-slate-400">{r.buyerName ?? "-"}</p>
+                  <p className="text-xs text-slate-500">{r.itemsSummary}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-sm font-semibold text-slate-700">{formatRM(r.total)}</p>
+                  {r.refundAmount > 0 && <p className="text-xs font-semibold text-red-600">Refund {formatRM(r.refundAmount)}</p>}
+                  <p className="text-xs text-slate-500">{formatDateTime(r.orderedAt)}</p>
+                  {r.kind !== "unpaid" && (
                     <button
                       type="button"
                       onClick={() => setOpenId(open ? null : r.id)}
-                      className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100"
+                      className="tap mt-1 h-9 rounded-md border border-slate-200 px-3 text-xs font-medium text-slate-600"
                     >
                       {open ? "Tutup" : "Urus"}
                     </button>
-                  </td>
-                </tr>
-                {open && (
-                  <tr className="bg-slate-50/80">
-                    <td colSpan={8} className="px-1 py-3">
+                  )}
+                </div>
+              </div>
+              {open && (
+                <div className="mt-3 rounded-lg bg-white/5 p-3">
                       {r.returnReason && (
                         <p className="mb-2 text-xs text-slate-500">
                           Sebab sekarang: <span className="font-medium text-slate-700">{r.returnReason}</span>
@@ -166,14 +174,12 @@ export function ReturnsTable({ rows }: { rows: ReturnRow[] }) {
                           </form>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

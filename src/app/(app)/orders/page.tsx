@@ -12,6 +12,7 @@ import { PageHeader, EmptyState } from "@/components/ui";
 import { PlatformIcon } from "@/components/platform-icon";
 import { getWooStores } from "@/lib/integrations/woocommerce";
 import { orderFlags } from "@/lib/order-flags";
+import { getPastReturns } from "@/lib/joy-buyer";
 import { AwbOrdersTable, type AwbOrder } from "./awb-table";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
@@ -56,7 +57,7 @@ export default async function OrdersPage({
     where: { orderedAt: { gte: new Date(oldest - 86400_000) } },
     select: { id: true, store: true, platformOrderId: true, buyerPhone: true, status: true, orderedAt: true, awbError: true, trackingNo: true },
   });
-  const flagMap = orderFlags(orders, flagPool);
+  const flagMap = orderFlags(orders, flagPool, await getPastReturns());
 
   const awbOrders: AwbOrder[] = orders.map((o) => {
     let events: { stage: string; at: string }[] = [];
@@ -122,7 +123,7 @@ export default async function OrdersPage({
         <span className="text-slate-500">Platform:</span>
         <Link
           href={filterUrl({ platform: undefined })}
-          className={`rounded-full px-3 py-1 ${!platform ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+          className={`tap inline-flex items-center rounded-full px-3.5 py-2 sm:px-3 sm:py-1 ${!platform ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
         >
           Semua
         </Link>
@@ -130,7 +131,7 @@ export default async function OrdersPage({
           <Link
             key={p}
             href={filterUrl({ platform: p })}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${platform === p ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+            className={`tap inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 sm:px-3 sm:py-1 ${platform === p ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
           >
             <PlatformIcon platform={p} size={14} />
             {PLATFORM_LABELS[p]}
@@ -139,7 +140,7 @@ export default async function OrdersPage({
         <span className="ml-4 text-slate-500">Status:</span>
         <Link
           href={filterUrl({ status: undefined })}
-          className={`rounded-full px-3 py-1 ${!status ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+          className={`tap inline-flex items-center rounded-full px-3.5 py-2 sm:px-3 sm:py-1 ${!status ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
         >
           Semua
         </Link>
@@ -147,7 +148,7 @@ export default async function OrdersPage({
           <Link
             key={s}
             href={filterUrl({ status: s })}
-            className={`rounded-full px-3 py-1 ${status === s ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+            className={`tap inline-flex items-center rounded-full px-3.5 py-2 sm:px-3 sm:py-1 ${status === s ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
           >
             {ORDER_STATUS_LABELS[s]}
           </Link>
@@ -160,7 +161,7 @@ export default async function OrdersPage({
           <span className="text-slate-500">Kedai:</span>
           <Link
             href={filterUrl({ store: undefined })}
-            className={`rounded-full px-3 py-1 ${!store ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+            className={`tap inline-flex items-center rounded-full px-3.5 py-2 sm:px-3 sm:py-1 ${!store ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
           >
             Semua
           </Link>
@@ -168,7 +169,7 @@ export default async function OrdersPage({
             <Link
               key={s.key}
               href={filterUrl({ store: s.key })}
-              className={`rounded-full px-3 py-1 ${store === s.key ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
+              className={`tap inline-flex items-center rounded-full px-3.5 py-2 sm:px-3 sm:py-1 ${store === s.key ? "bg-[rgb(var(--m2-rgb))] text-white" : "border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10"}`}
             >
               {s.name}
             </Link>

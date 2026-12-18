@@ -10,11 +10,21 @@ export const FAKE_KEY = "fake_hunter_v1";
 export * from "./fake-hunter-shared";
 import { newId, guessPlatform, FAKE_STATUSES, type FakeListing } from "./fake-hunter-shared";
 
+// Harga/terjual kadang masuk sebagai teks ("49.98-99.96", "?") dari skrip imbasan → page crash (18 Dis 2026).
+// Tukar ke nombor masa BACA dan masa TULIS.
+function num(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v !== "string") return null;
+  const m = v.replace(/,/g, "").match(/\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+
 export async function getFakes(): Promise<FakeListing[]> {
   const row = await db.setting.findUnique({ where: { key: FAKE_KEY } });
   if (!row) return seed as FakeListing[];
   try {
-    return JSON.parse(row.value) as FakeListing[];
+    const list = JSON.parse(row.value) as FakeListing[];
+    return list.map((l) => ({ ...l, price: num(l.price), sold: num(l.sold) }));
   } catch {
     return seed as FakeListing[];
   }
@@ -38,8 +48,8 @@ export async function upsertFakes(items: Partial<FakeListing>[]): Promise<{ adde
     if (ex) {
       Object.assign(ex, {
         title: it.title ?? ex.title,
-        price: it.price ?? ex.price,
-        sold: it.sold ?? ex.sold,
+        price: num(it.price) ?? ex.price,
+        sold: num(it.sold) ?? ex.sold,
         location: it.location ?? ex.location,
         shop: it.shop ?? ex.shop,
         // Imbasan harian boleh kemas kini status (dah_adu / dibuang) & nota.
@@ -55,8 +65,8 @@ export async function upsertFakes(items: Partial<FakeListing>[]): Promise<{ adde
         shop: it.shop ?? "",
         shopId: it.shopId ?? "",
         title: it.title ?? it.url,
-        price: it.price ?? null,
-        sold: it.sold ?? null,
+        price: num(it.price),
+        sold: num(it.sold),
         location: it.location ?? "",
         url: it.url,
         risk: it.risk ?? "SEMAK",

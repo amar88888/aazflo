@@ -3,18 +3,9 @@ import { orderFlags, type OrderFlag } from "@/lib/order-flags";
 import { PLATFORMS, DATA_START, SGD_TO_MYR, giftCostOf, type Platform } from "@/lib/constants";
 import { isReturned, stripReturned } from "@/lib/returns";
 
-// Order kedai SG dalam SGD — tukar total & harga item ke RM (in-memory) sebelum kira.
-// shippingFee SG dah dalam RM (RM17/RM25), jadi tak ditukar.
-function toMyr<T extends { store: string; total: number; items?: { unitPrice: number }[] }>(list: T[]): T[] {
-  for (const o of list) {
-    if (/sg/i.test(o.store)) {
-      o.total *= SGD_TO_MYR;
-      for (const it of o.items ?? []) it.unitPrice *= SGD_TO_MYR;
-    }
-  }
-  return list;
-}
 import { getPlatformFees } from "@/lib/settings";
+import { codReturnRate, dedupeOrders, eraStart, loadSales, pendingReturnLoss } from "@/lib/order-data";
+import { getPastReturns } from "@/lib/joy-buyer";
 import { subDays, addDays, subMonths, subYears, format } from "date-fns";
 // Sempadan tarikh ikut MYT (server jalan UTC) — ganti startOfDay/endOfDay date-fns.
 import {
@@ -25,9 +16,10 @@ import {
   startOfYearMY as startOfYear,
   endOfYearMY as endOfYear,
   toMytWall,
+  monthKeyMY,
+  monthLabel,
 } from "@/lib/myt";
-
-const ACTIVE_STATUSES = ["pending", "printed", "shipped", "completed"];
+import { formatDate } from "@/lib/format";
 
 // Bilangan hari dalam julat MYT. Jangan guna differenceInCalendarDays — server UTC,
 // "Hari Ni" MYT (16:00Z semalam → 15:59Z hari ni) terkira 2 hari, target jadi 2x.
@@ -83,14 +75,14 @@ export function resolveCustomRange(kind: "date" | "month" | "year", value: strin
     const d = new Date(`${value}T00:00:00`);
     if (isNaN(d.getTime())) return null;
     const prev = subDays(d, 1);
-    return { from: startOfDay(d), to: endOfDay(d), prevFrom: startOfDay(prev), prevTo: endOfDay(prev), label: format(d, "dd MMM yyyy"), deltaLabel: "vs sehari sebelum", gran: "hour" };
+    return { from: startOfDay(d), to: endOfDay(d), prevFrom: startOfDay(prev), prevTo: endOfDay(prev), label: formatDate(d), deltaLabel: "vs sehari sebelum", gran: "hour" };
   }
   if (kind === "month") {
     const d = new Date(`${value}-01T00:00:00`);
     if (isNaN(d.getTime())) return null;
     const p = subMonths(d, 1);
     const to = Math.min(endOfMonth(d).getTime(), endOfDay(now).getTime());
-    return { from: startOfMonth(d), to: new Date(to), prevFrom: startOfMonth(p), prevTo: endOfMonth(p), label: format(d, "MMMM yyyy"), deltaLabel: "vs bulan sebelum", gran: "day" };
+    return { from: startOfMonth(d), to: new Date(to), prevFrom: startOfMonth(p), prevTo: endOfMonth(p), label: monthLabel(monthKeyMY(d)), deltaLabel: "vs bulan sebelum", gran: "day" };
   }
   const y = parseInt(value, 10);
   if (isNaN(y) || y < 2000 || y > 2100) return null;
@@ -100,21 +92,23 @@ export function resolveCustomRange(kind: "date" | "month" | "year", value: strin
   return { from: startOfYear(d), to: new Date(to), prevFrom: startOfYear(p), prevTo: endOfYear(p), label: String(y), deltaLabel: "vs tahun sebelum", gran: "month" };
 }
 
-function buildTrend<T extends { orderedAt: Date; total: number }>(orders: T[], profitFn: (o: T) => number, r: DashRange) {
-  const map = new Map<string, { revenue: number; profit: number }>();
-  if (r.gran === "hour") {
-    for (let h = 0; h < 24; h++) map.set(`${String(h).padStart(2, "0")}:00`, { revenue: 0, profit: 0 });
-  } else if (r.gran === "month") {
-    for (let m = 0; m < 12; m++) map.set(format(new Date(r.from.getFullYear(), m, 1), "MMM"), { revenue: 0, profit: 0 });
-  } else {
-    const days = Math.min(mytDays(r.to, r.from), 92);
-    for (let i = 0; i < days; i++) map.set(format(toMytWall(addDays(startOfDay(r.from), i)), "dd/MM"), { revenue: 0, profit: 0 });
-  }
-  // Label ikut MYT (shift +8 sebab server UTC)
+// Trend. Harian/bulanan = untung BERSIH (tolak iklan & kos hari tu); ikut jam = untung kasar
+// (kos iklan cuma ada satu angka sehari, tak boleh dipecah ikut jam).
+function buildTrend<T extends { orderedAt: Date; total: number }>(
+  orders: T[],
+  profitFn: (o: T) => number,
+  expenses: { date: Date; amount: number }[],
+  from: Date,
+  to: Date,
+  gran: DashRange["gran"],
+) {
   const keyOf = (dt: Date) => {
     const m = toMytWall(dt);
-    return r.gran === "hour" ? format(m, "HH:00") : r.gran === "month" ? format(m, "MMM") : format(m, "dd/MM");
+    return gran === "hour" ? format(m, "HH:00") : gran === "month" ? monthLabel(monthKeyMY(dt)).slice(0, 3) : format(m, "dd/MM");
   };
+  const map = new Map<string, { revenue: number; profit: number }>();
+  const step = gran === "hour" ? 3_600_000 : 86_400_000;
+  for (let t = from.getTime(); t <= to.getTime(); t += step) map.set(keyOf(new Date(t)), { revenue: 0, profit: 0 });
   for (const o of orders) {
     const e = map.get(keyOf(o.orderedAt));
     if (e) {
@@ -122,6 +116,11 @@ function buildTrend<T extends { orderedAt: Date; total: number }>(orders: T[], p
       e.profit += profitFn(o);
     }
   }
+  if (gran !== "hour")
+    for (const x of expenses) {
+      const e = map.get(keyOf(x.date));
+      if (e) e.profit -= x.amount;
+    }
   return Array.from(map.entries()).map(([date, v]) => ({ date, ...v }));
 }
 
@@ -144,6 +143,10 @@ export type DashboardData = {
   profitPrev: number;
   revenue: number;
   profit: number;
+  returnLoss: number; // anggaran untung yang akan hilang bila COD dalam perjalanan dipulangkan
+  returnRate: number | null; // kadar return COD (ikut nilai) dari order yang dah cukup umur
+  returned: { orders: number; revenue: number }; // dah ditolak dari Sales
+  trendNet: boolean; // trend = untung bersih (harian/bulanan) atau kasar (ikut jam)
   orders: number;
   aov: number;
   marginPct: number;
@@ -201,33 +204,11 @@ export type DashboardData = {
 const isOnlinePaid = (o: { paymentMethod: string | null; paidAt: Date | null }) =>
   !!o.paymentMethod && o.paymentMethod !== "cod" && !!o.paidAt;
 
-// Perisai double-count: buang baris order yang SAMA FIZIKAL tapi tersimpan 2 kali
-// (order sama tertulis bawah dua `store` key berbeza — lihat getWooStores URL-dedup
-// & cron dedupe-orders). Order kolision SAH antara kedai (cth MY #68685 vs SG #68685)
-// TAK disatukan kerana buyerName / orderedAt / total berbeza. Ini jaring keselamatan
-// supaya revenue & untung tepat walaupun DB belum dibersihkan.
-function dedupeOrders<T extends { platform: string; platformOrderId: string; buyerName: string | null; orderedAt: Date }>(
-  rows: T[],
-): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const o of rows) {
-    // Guna masa order (orderedAt) — bukan total — supaya tak bergantung pada penukaran
-    // mata wang. Dua baris order fizikal yang sama ada orderedAt IDENTIK; kolision sah
-    // MY vs SG ada orderedAt berbeza → selamat.
-    const k = `${o.platform}|${o.platformOrderId}|${o.buyerName ?? ""}|${o.orderedAt.getTime()}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(o);
-  }
-  return out;
-}
-
 export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   const feeRates = await getPlatformFees();
 
   // Abaikan order sebelum kita start ads (DATA_START) — data lama tak dikira.
-  const floor = r.from < DATA_START ? DATA_START : r.from;
+  const floor = eraStart(r.from);
 
   // Banding ADIL: kalau tempoh semasa belum habis (cth "Hari Ni" pukul 11 pagi), banding dengan
   // tempoh sebelum SAMPAI MASA YANG SAMA (semalam pukul 11 pagi) — bukan tempoh sebelum penuh.
@@ -236,30 +217,10 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   const prevCut = new Date(Math.max(r.prevFrom.getTime(), Math.min(r.prevTo.getTime(), r.prevFrom.getTime() + elapsed)));
   const partial = prevCut.getTime() < r.prevTo.getTime() - 60_000;
   // Tempoh sebelum pun tak boleh lepasi DATA_START (5 Okt 2026).
-  const prevFloor = r.prevFrom < DATA_START ? DATA_START : r.prevFrom;
+  const prevFloor = eraStart(r.prevFrom);
   const deltaLabel = partial ? `${r.deltaLabel} · masa sama` : r.deltaLabel;
 
-  const [ordersRaw, prevOrdersRaw] = await Promise.all([
-    db.order.findMany({
-      where: { orderedAt: { gte: floor, lte: r.to }, status: { in: ACTIVE_STATUSES } },
-      include: { items: { include: { product: true } } },
-    }),
-    db.order.findMany({
-      where: { orderedAt: { gte: prevFloor, lte: prevCut }, status: { in: ACTIVE_STATUSES } },
-      include: { items: { include: { product: true } } },
-    }),
-  ]);
-  // Buang baris pendua (order sama tertulis 2 kali) SEBELUM kira apa-apa.
-  const orders = dedupeOrders(ordersRaw);
-  const prevOrders = dedupeOrders(prevOrdersRaw);
-  toMyr(orders);
-  toMyr(prevOrders);
-  // Barang return: jualan & kos barang jadi 0, kos hantar kekal. `orders` untuk jumlah RM,
-  // `sold` untuk bilangan (order return bukan jualan).
-  const returned = stripReturned(orders);
-  const prevReturned = stripReturned(prevOrders);
-  const sold = orders.filter((o) => !isReturned(o));
-  const prevSold = prevOrders.filter((o) => !isReturned(o));
+  const [orders, prevOrders, returnRate] = await Promise.all([loadSales(floor, r.to), loadSales(prevFloor, prevCut), codReturnRate()]);
   const feeOf = (o: { platform: string; platformFee: number; total: number }) =>
     o.platformFee > 0 ? o.platformFee : o.total * ((feeRates[o.platform as Platform] ?? 0) / 100);
   const cogsOf = (o: {
@@ -271,6 +232,15 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
       (s, it) => s + ((it.product?.cogsPerUnit ?? 0) + giftCostOf(o, it.sku ?? it.product?.wooSku ?? it.product?.sku)) * it.quantity,
       0
     );
+  // Return yang dijangka masih akan masuk — dikira sebelum order return dikosongkan.
+  const returnLoss = pendingReturnLoss(orders, returnRate, cogsOf);
+  const prevReturnLoss = pendingReturnLoss(prevOrders, returnRate, cogsOf);
+  // Barang return: jualan & kos barang jadi 0, kos hantar kekal. `orders` untuk jumlah RM,
+  // `sold` untuk bilangan (order return bukan jualan).
+  const returned = stripReturned(orders);
+  const prevReturned = stripReturned(prevOrders);
+  const sold = orders.filter((o) => !isReturned(o));
+  const prevSold = prevOrders.filter((o) => !isReturned(o));
   const profitOf = (o: (typeof orders)[number]) => o.total - feeOf(o) - cogsOf(o) - (o.shippingFee || 0);
 
   const sumRev = (a: typeof orders) => a.reduce((s, o) => s + o.total, 0);
@@ -323,6 +293,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     { label: "Return (dah tolak)", kind: "rm", cur: returned.value, prev: prevReturned.value, costUp: true },
     { label: "Kos lain", kind: "rm", cur: totalExpenses - adsSpend, prev: prevTotalExpenses - prevAds, costUp: true },
     { label: "Profit Bersih", kind: "rm", cur: profit, prev: prevNetProfit },
+    { label: "Dijangka lepas return", kind: "rm", cur: profit - returnLoss, prev: prevNetProfit - prevReturnLoss },
     { label: "Margin", kind: "pct", cur: revenue > 0 ? (profit / revenue) * 100 : null, prev: prevRevenue > 0 ? (prevNetProfit / prevRevenue) * 100 : null },
   ];
   const compare: CompareRow[] = compareBase.map((row) => {
@@ -391,7 +362,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     })
     .sort((a, b) => b.revenue - a.revenue);
 
-  const dailyTrend = buildTrend(orders, profitOf, r);
+  const dailyTrend = buildTrend(orders, profitOf, periodExpenses, floor, r.to, r.gran);
 
   // Best sellers ikut UNTUNG (bukan sekadar revenue)
   const sellerMap = new Map<string, { name: string; sku: string; quantity: number; revenue: number; profit: number }>();
@@ -417,7 +388,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
   for (const s of statusGroup) statusCounts[s.status] = s._count;
 
   const returnsToHandle = await db.order.count({
-    where: { returnStatus: { in: ["requested", "approved", "returned"] }, orderedAt: { gte: DATA_START } },
+    where: { returnStatus: { in: ["requested", "approved"] }, orderedAt: { gte: DATA_START } },
   });
   const supplies = await db.supply.findMany({ select: { currentStock: true, reorderLevel: true } });
   const lowStockCount = supplies.filter((s) => s.currentStock <= s.reorderLevel).length;
@@ -431,7 +402,7 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     where: { orderedAt: { gte: new Date(Date.now() - 3 * 86400_000) } },
     select: { id: true, store: true, platformOrderId: true, buyerPhone: true, status: true, orderedAt: true, awbError: true, trackingNo: true },
   });
-  const flagMap = orderFlags(recent, flagPool);
+  const flagMap = orderFlags(recent, flagPool, await getPastReturns());
   const recentOrders = recent.map((o) => ({
     id: o.id,
     platformOrderId: o.platformOrderId,
@@ -453,9 +424,13 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     prevLabel: partial ? `${r.deltaLabel.replace(/^vs /, "")} (masa sama)` : r.deltaLabel.replace(/^vs /, ""),
     compare,
     revenuePrev: sumRev(prevOrders),
-    profitPrev: prevNetProfit,
+    profitPrev: prevNetProfit - prevReturnLoss,
     revenue,
     profit,
+    returnLoss,
+    returnRate,
+    returned: { orders: returned.count, revenue: returned.value },
+    trendNet: r.gran !== "hour",
     orders: orderCount,
     aov: orderCount > 0 ? revenue / orderCount : 0,
     marginPct: revenue > 0 ? (profit / revenue) * 100 : 0,
@@ -467,7 +442,8 @@ export async function getDashboardData(r: DashRange): Promise<DashboardData> {
     otherExpenses: totalExpenses - adsSpend,
     periodDays: mytDays(r.to, floor),
     revenueDeltaPct: delta(revenue, sumRev(prevOrders)),
-    profitDeltaPct: delta(profit, prevNetProfit),
+    // Banding SAMA taraf: dua-dua selepas return (bulan lepas dah siap return, bulan ni belum).
+    profitDeltaPct: delta(profit - returnLoss, prevNetProfit - prevReturnLoss),
     ordersDeltaPct: delta(orderCount, prevSold.length),
     onlinePaid: { orders: onlineOrders.length, revenue: sumRev(onlineOrders) },
     cod: { orders: codOrders.length, revenue: sumRev(codOrders) },
@@ -499,16 +475,16 @@ export type PnlData = {
   cogsUnmatchedItems: number;
   returnedCount: number; // order return (jualan dah ditolak dari revenue)
   returnedValue: number; // RM
+  returnLoss: number; // anggaran untung hilang dari COD yang belum sampai
+  returnRate: number | null;
 };
 
 export async function getPnlData(from: Date, to: Date): Promise<PnlData> {
-  // Abaikan order sebelum kita start ads (DATA_START).
-  const floor = from < DATA_START ? DATA_START : from;
-  const orders = await db.order.findMany({
-    where: { orderedAt: { gte: floor, lte: to }, status: { in: ACTIVE_STATUSES } },
-    include: { items: { include: { product: true } } },
-  });
-  toMyr(orders);
+  const floor = eraStart(from);
+  const [orders, returnRate] = await Promise.all([loadSales(floor, to), codReturnRate()]);
+  const returnLoss = pendingReturnLoss(orders, returnRate, (o) =>
+    o.items.reduce((s, it) => s + ((it.product?.cogsPerUnit ?? 0) + giftCostOf(o, it.sku ?? it.product?.wooSku ?? it.product?.sku)) * it.quantity, 0),
+  );
   const returned = stripReturned(orders); // jualan return ditolak, kos hantar kekal
 
   const revenue = orders.reduce((s, o) => s + o.total, 0);
@@ -534,7 +510,7 @@ export async function getPnlData(from: Date, to: Date): Promise<PnlData> {
   // Kos fulfilment sebenar (NinjaVan + COD + gateway) yang disimpan masa sync
   const shipping = orders.reduce((s, o) => s + (o.shippingFee || 0), 0);
 
-  const expenses = await db.expense.findMany({ where: { date: { gte: from, lte: to } } });
+  const expenses = await db.expense.findMany({ where: { date: { gte: floor, lte: to } } });
   const adsSpend = expenses.filter((e) => e.type === "ads").reduce((s, e) => s + e.amount, 0);
   const fixedCosts = expenses.filter((e) => e.type === "fixed").reduce((s, e) => s + e.amount, 0);
   const otherCosts = expenses.filter((e) => e.type === "other").reduce((s, e) => s + e.amount, 0);
@@ -556,5 +532,7 @@ export async function getPnlData(from: Date, to: Date): Promise<PnlData> {
     cogsUnmatchedItems,
     returnedCount: returned.count,
     returnedValue: returned.value,
+    returnLoss,
+    returnRate,
   };
 }

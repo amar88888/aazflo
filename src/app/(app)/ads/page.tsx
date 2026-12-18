@@ -1,15 +1,17 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHeader, Card, Badge } from "@/components/ui";
 import { KeyRound, PlayCircle, Film } from "lucide-react";
 import {
   isMetaReady,
-  fetchInsights,
-  fetchCreativePerformance,
   summarize,
   type MetaDatePreset,
   type MetaInsightRow,
   type MetaCreativePerf,
 } from "@/lib/integrations/meta-ads";
+import { getAdsView } from "@/lib/ads-cache";
+import { formatTime } from "@/lib/format";
+import { RefreshSoon } from "@/components/refresh-soon";
 
 export const dynamic = "force-dynamic";
 
@@ -91,20 +93,20 @@ export default async function AdsPage({
   let creatives: MetaCreativePerf[] = [];
   let error: string | null = null;
   let shown: MetaDatePreset = preset; // tempoh yang betul-betul dipapar
-  const load = (range: MetaDatePreset) =>
-    Promise.all([
-      fetchInsights({ level: "campaign", datePreset: range }),
-      fetchCreativePerformance({ datePreset: range }),
-    ]);
+  let at: number | null = null;
+  let stale = false;
+  const load = async (range: MetaDatePreset) => {
+    ({ campaigns, creatives, at, stale } = await getAdsView(range));
+  };
   try {
-    [campaigns, creatives] = await load(preset);
+    await load(preset);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
     // Meta kadang gagal untuk tempoh panjang sahaja (14 Dis 2026: 14 hari ke atas
     // ralat, 7 hari OK). Papar 7 hari dengan label jelas, jangan page kosong.
     if (WIDE.includes(preset) && isMetaOutage(error)) {
       try {
-        [campaigns, creatives] = await load("last_7d");
+        await load("last_7d");
         shown = "last_7d";
         error = null;
       } catch {
@@ -123,15 +125,16 @@ export default async function AdsPage({
 
       <div className="mb-4 flex flex-wrap gap-2">
         {PRESETS.map((p) => (
-          <a
+          <Link
             key={p.key}
             href={`/ads?range=${p.key}`}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium ${
+            prefetch={false}
+            className={`tap flex h-10 items-center rounded-lg px-3.5 text-xs font-medium ${
               p.key === preset ? "btn-primary" : "border border-slate-300 text-slate-600 hover:bg-slate-50"
             }`}
           >
             {p.label}
-          </a>
+          </Link>
         ))}
       </div>
 
@@ -145,6 +148,14 @@ export default async function AdsPage({
           </p>
         </Card>
       )}
+
+      {!error && at !== null && (
+        <p className="mb-4 text-xs text-slate-500">
+          Data Meta setakat {formatTime(new Date(at))}
+          {stale && " · sedang ambil yang terbaru…"}
+        </p>
+      )}
+      {stale && <RefreshSoon key={at} />}
 
       {!error && shown !== preset && (
         <Card className="mb-4">
@@ -198,7 +209,7 @@ export default async function AdsPage({
               <p className="text-sm text-slate-500">Tiada data campaign untuk tempoh ni.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="cards-sm w-full text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
                       <th className="pb-2 pr-3">Campaign</th>
@@ -213,13 +224,13 @@ export default async function AdsPage({
                       .sort((a, b) => b.spend - a.spend)
                       .map((c) => (
                         <tr key={c.id} className="border-b border-slate-100">
-                          <td className="py-2 pr-3 font-medium text-slate-700">{c.name}</td>
-                          <td className="py-2 pr-3 text-right text-slate-600">{rm(c.spend)}</td>
-                          <td className="py-2 pr-3 text-right text-slate-600">{rm(c.purchaseValue)}</td>
-                          <td className="py-2 pr-3 text-right">
+                          <td className="c-full py-2 pr-3 font-medium text-slate-700">{c.name}</td>
+                          <td data-label="Spend" className="py-2 pr-3 text-right text-slate-600">{rm(c.spend)}</td>
+                          <td data-label="Jualan" className="py-2 pr-3 text-right text-slate-600">{rm(c.purchaseValue)}</td>
+                          <td data-label="ROAS" className="py-2 pr-3 text-right">
                             <Badge color={roasColor(c.roas)}>{c.roas.toFixed(2)}x</Badge>
                           </td>
-                          <td className="py-2 text-right text-slate-600">{num(c.purchases)}</td>
+                          <td data-label="Purchase" className="py-2 text-right text-slate-600">{num(c.purchases)}</td>
                         </tr>
                       ))}
                   </tbody>
