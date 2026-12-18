@@ -226,7 +226,8 @@ a, button, select, input, summary, label { touch-action: manipulation; -webkit-t
   table.cards-sm > tbody > tr > td { display: block; padding: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
   table.cards-sm > tbody > tr > td:empty, table.cards-sm > tbody > tr > td.c-hide { display: none; }
   table.cards-sm > tbody > tr > td.c-full, table.cards-sm > tbody > tr > td[colspan] { flex: 0 0 100%; }
-  table.cards-sm > tbody > tr > td.c-grow { flex: 1 1 0; }
+  /* asas 12rem: kalau ruang tak cukup, ayat turun ke baris baru (bukan dihimpit jadi 1 huruf sebaris) */
+  table.cards-sm > tbody > tr > td.c-grow { flex: 1 1 12rem; }
   table.cards-sm > tbody > tr > td.c-end { margin-left: auto; text-align: right; }
   table.cards-sm > tbody > tr > td[data-label]::before { content: attr(data-label); display: block; font-size: 0.6875rem; line-height: 1.2; color: #94a3b8; margin-bottom: 0.125rem; }
 }
