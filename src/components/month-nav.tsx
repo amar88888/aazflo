@@ -19,7 +19,10 @@ export function MonthNav({ path, month, first, last }: { path: string; month: st
 
   const months: string[] = [];
   for (let m = first; m <= last; m = shiftMonth(m, 1)) months.push(m);
-  if (!months.includes(month)) months.push(month); // bulan lama melalui pautan terus
+  if (!months.includes(month)) {
+    months.push(month); // bulan lama melalui pautan terus (cth Nov 2025)
+    months.sort();
+  }
 
   // Banyak bulan nanti → bawa bulan terpilih ke dalam pandangan (skrol barisan ni sahaja, bukan page).
   const box = useRef<HTMLDivElement>(null);
